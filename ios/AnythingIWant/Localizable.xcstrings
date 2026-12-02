@@ -753,10 +753,22 @@
     "Installed %@ · 1 day left" : {
       "extractionState" : "manual"
     },
-    "Installed %@ · expired — reinstall" : {
+    "Expiring in %lld hours - Reinstall!" : {
       "extractionState" : "manual"
     },
-    "Installed %@ · reinstall today" : {
+    "Expiring in %lld hours %lld min - Reinstall!" : {
+      "extractionState" : "manual"
+    },
+    "Expiring in %lld min - Reinstall!" : {
+      "extractionState" : "manual"
+    },
+    "Expiring in 1 hour - Reinstall!" : {
+      "extractionState" : "manual"
+    },
+    "Expiring in 1 hour %lld min - Reinstall!" : {
+      "extractionState" : "manual"
+    },
+    "Expiring in 1 min - Reinstall!" : {
       "extractionState" : "manual"
     },
     "Items" : {

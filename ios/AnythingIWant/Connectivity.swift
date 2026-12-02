@@ -77,34 +77,52 @@ struct RefreshFailedBanner: View {
 }
 
 /// When this copy of the app was signed, and when that signature stops
-/// launching it. A free Apple developer install lasts 7 days; reading the
-/// embedded profile is the real deadline, and it resets on every reinstall.
-/// Year-long and App Store builds have no short profile, so `current` is nil
-/// and the banner stays hidden.
+/// launching it. A free Apple developer install lasts 7×24 hours from
+/// `CreationDate`, not seven midnights; reading the embedded profile is the
+/// real deadline, and it resets on every reinstall. Year-long and App Store
+/// builds have no short profile, so `current` is nil and the banner stays hidden.
 struct AppInstall: Equatable {
     var installedAt: Date
     var expiresAt: Date
 
-    /// Whole calendar days until the profile stops launching the app.
-    /// Zero means it still runs today; negative means it has already lapsed.
-    var daysLeft: Int {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        let expiry = calendar.startOfDay(for: expiresAt)
-        return calendar.dateComponents([.day], from: today, to: expiry).day ?? 0
+    /// Seconds until the profile stops launching the app. Negative once it has lapsed.
+    func remaining(at now: Date) -> TimeInterval {
+        expiresAt.timeIntervalSince(now)
     }
 
-    var bannerText: String {
+    func bannerText(at now: Date) -> String {
+        let seconds = remaining(at: now)
+        if seconds <= 24 * 60 * 60 {
+            return expiringBanner(seconds: seconds)
+        }
         let date = shortDateString(installedAt)
-        switch daysLeft {
-        case 1:
+        let days = max(1, Int((seconds / (24 * 60 * 60)).rounded()))
+        if days <= 1 {
             return L("Installed \(date) · 1 day left")
-        case 2...:
-            return L("Installed \(date) · \(daysLeft) days left")
-        case 0:
-            return L("Installed \(date) · reinstall today")
+        }
+        return L("Installed \(date) · \(days) days left")
+    }
+
+    /// The last 24 hours are the only window where a reinstall warning can
+    /// still be read. Minutes tick down with the clock. After the profile
+    /// lapses the app will not open.
+    private func expiringBanner(seconds: TimeInterval) -> String {
+        let totalMinutes = max(1, Int(ceil(max(seconds, 0) / 60)))
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        switch (hours, minutes) {
+        case (0, 1):
+            return L("Expiring in 1 min - Reinstall!")
+        case (0, _):
+            return L("Expiring in \(minutes) min - Reinstall!")
+        case (1, 0):
+            return L("Expiring in 1 hour - Reinstall!")
+        case (1, _):
+            return L("Expiring in 1 hour \(minutes) min - Reinstall!")
+        case (_, 0):
+            return L("Expiring in \(hours) hours - Reinstall!")
         default:
-            return L("Installed \(date) · expired — reinstall")
+            return L("Expiring in \(hours) hours \(minutes) min - Reinstall!")
         }
     }
 
@@ -134,19 +152,26 @@ struct InstallBanner: View {
     let install: AppInstall
 
     var body: some View {
-        let urgent = install.daysLeft <= 2
-        HStack(spacing: 8) {
-            Image(systemName: "clock")
-                .font(.system(size: 12, weight: .semibold))
-            Text(install.bannerText)
-                .font(Theme.body(12.5, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+        // `.everyMinute` re-reads the deadline while the app is open, including
+        // after it has been sitting in the background for a few days.
+        TimelineView(.everyMinute) { context in
+            let seconds = install.remaining(at: context.date)
+            if seconds > 0 {
+                let urgent = seconds < 2 * 24 * 60 * 60
+                HStack(spacing: 8) {
+                    Image(systemName: "clock")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(install.bannerText(at: context.date))
+                        .font(Theme.body(12.5, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .foregroundStyle(urgent ? Theme.accent800 : Theme.neutral700)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .padding(.horizontal, Theme.screenPadding)
+                .background(urgent ? Theme.accent100 : Theme.neutral100)
+            }
         }
-        .foregroundStyle(urgent ? Theme.accent800 : Theme.neutral700)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .padding(.horizontal, Theme.screenPadding)
-        .background(urgent ? Theme.accent100 : Theme.neutral100)
     }
 }
