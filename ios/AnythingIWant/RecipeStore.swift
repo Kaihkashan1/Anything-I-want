@@ -118,6 +118,9 @@ final class RecipeStore {
     // like this one is safe.
     private nonisolated static let encoder = JSONEncoder()
     private nonisolated static let decoder = JSONDecoder()
+    /// True once a server response has been applied — the saved copy,
+    /// which loads in the background at launch, must not overwrite it.
+    private var hasServerData = false
 
     /// Tracked despite being private: recipe(id:) reads it, and that's what
     /// RecipeDetailView renders from. Marking it @ObservationIgnored would
@@ -416,6 +419,7 @@ final class RecipeStore {
             let match = result.title.flatMap { title in payload.recipes.first { $0.title == title } }
                 ?? payload.recipes.first { urlsRoughlyMatch($0.source, targetURL) }
             if match != nil || isLastAttempt {
+                hasServerData = true
                 apply(recipes: payload.recipes, pantry: payload.pantry)
                 persistCache()
             }
@@ -549,6 +553,7 @@ final class RecipeStore {
             async let haveItems = client.fetchPantry(secret: serverSecret)
             let payload = try await catalog
             guard !Task.isCancelled else { return false }
+            hasServerData = true
             apply(recipes: payload.recipes, pantry: payload.pantry)
             if let items = try? await haveItems {
                 have = items
@@ -673,12 +678,24 @@ final class RecipeStore {
         return folder.appendingPathComponent("anything-i-want-cache.json")
     }
 
+    /// Reads and decodes the saved catalog off the main thread: decoding
+    /// every recipe (and building its search index) used to run before the
+    /// first frame and held the launch on a white screen. The list shows
+    /// as soon as it's ready, unless the server's copy arrived first.
     private func loadCache() {
-        guard let url = cacheURL(),
-              let data = try? Data(contentsOf: url),
-              let payload = try? Self.decoder.decode(RecipeCache.self, from: data),
-              payload.serverURL == serverURL
-        else { return }
+        guard let url = cacheURL() else { return }
+        let expectedServer = serverURL
+        Task.detached(priority: .userInitiated) { [weak self] in
+            guard let data = try? Data(contentsOf: url),
+                  let payload = try? Self.decoder.decode(RecipeCache.self, from: data),
+                  payload.serverURL == expectedServer
+            else { return }
+            await self?.applyCached(payload)
+        }
+    }
+
+    private func applyCached(_ payload: RecipeCache) {
+        guard !hasServerData, payload.serverURL == serverURL else { return }
         apply(recipes: payload.recipes, pantry: payload.pantry)
     }
 

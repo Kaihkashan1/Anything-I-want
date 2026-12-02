@@ -126,12 +126,14 @@ struct AppInstall: Equatable {
         }
     }
 
-    static var current: AppInstall? {
+    /// Read once per launch: RootView asks on every redraw, and the
+    /// profile can't change while the app is running.
+    static let current: AppInstall? = {
         guard let profile = provisioningDates() else { return nil }
         let lifetime = profile.expires.timeIntervalSince(profile.created)
         guard lifetime > 0, lifetime <= 14 * 24 * 60 * 60 else { return nil }
         return AppInstall(installedAt: profile.created, expiresAt: profile.expires)
-    }
+    }()
 
     private static func provisioningDates() -> (created: Date, expires: Date)? {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
