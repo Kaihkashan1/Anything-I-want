@@ -19,9 +19,6 @@ final class MedicineStore {
     var isLoading = false
     var actionError: String?
     var lastRefreshError: String?
-    /// A medicine to open, from a tapped expiry reminder (set by PantryView
-    /// after switching to the Medicines segment; MedicineView opens it).
-    var pendingOpenID: String?
 
     private nonisolated static let encoder = JSONEncoder()
     private nonisolated static let decoder = JSONDecoder()

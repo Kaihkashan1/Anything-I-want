@@ -39,7 +39,6 @@
 		A20000000000000000000063 /* TaskStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000062 /* TaskStore.swift */; };
 		A20000000000000000000065 /* TasksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000064 /* TasksView.swift */; };
 		A20000000000000000000067 /* ListExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000066 /* ListExport.swift */; };
-		A20000000000000000000069 /* NotificationRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000068 /* NotificationRouter.swift */; };
 		A20000000000000000000045 /* ShopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000035 /* ShopView.swift */; };
 		A20000000000000000000046 /* ExpiryNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000036 /* ExpiryNotifications.swift */; };
 		A40000000000000000000002 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A40000000000000000000001 /* Localizable.xcstrings */; };
@@ -80,7 +79,6 @@
 		A20000000000000000000062 /* TaskStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskStore.swift; sourceTree = "<group>"; };
 		A20000000000000000000064 /* TasksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TasksView.swift; sourceTree = "<group>"; };
 		A20000000000000000000066 /* ListExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListExport.swift; sourceTree = "<group>"; };
-		A20000000000000000000068 /* NotificationRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationRouter.swift; sourceTree = "<group>"; };
 		A20000000000000000000035 /* ShopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopView.swift; sourceTree = "<group>"; };
 		A20000000000000000000036 /* ExpiryNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpiryNotifications.swift; sourceTree = "<group>"; };
 		A40000000000000000000001 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
@@ -128,7 +126,6 @@
 				A20000000000000000000062 /* TaskStore.swift */,
 				A20000000000000000000064 /* TasksView.swift */,
 				A20000000000000000000066 /* ListExport.swift */,
-				A20000000000000000000068 /* NotificationRouter.swift */,
 				A20000000000000000000035 /* ShopView.swift */,
 				A20000000000000000000036 /* ExpiryNotifications.swift */,
 				A2000000000000000000000D /* Assets.xcassets */,
@@ -293,7 +290,6 @@
 				A20000000000000000000063 /* TaskStore.swift in Sources */,
 				A20000000000000000000065 /* TasksView.swift in Sources */,
 				A20000000000000000000067 /* ListExport.swift in Sources */,
-				A20000000000000000000069 /* NotificationRouter.swift in Sources */,
 				A20000000000000000000045 /* ShopView.swift in Sources */,
 				A20000000000000000000046 /* ExpiryNotifications.swift in Sources */,
 			);

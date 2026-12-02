@@ -1,5 +1,118 @@
 import SwiftUI
 
+/// How the Cupboard orders rows inside each category — the same chip row as
+/// the cookbook's Sort, with expiry in place of Recent.
+enum CupboardOrder: String {
+    case az
+    case za
+    case expiry
+}
+
+/// Soonest expiry first. A missing date sorts after every real one, and the
+/// same date falls back to name. ISO `YYYY-MM-DD` compares in date order.
+func isBeforeByExpiry(
+    name lhsName: String,
+    expiry lhsExpiry: String?,
+    name rhsName: String,
+    expiry rhsExpiry: String?
+) -> Bool {
+    let lhs = (lhsExpiry?.isEmpty == false) ? lhsExpiry : nil
+    let rhs = (rhsExpiry?.isEmpty == false) ? rhsExpiry : nil
+    if lhs != rhs {
+        if lhs == nil { return false }
+        if rhs == nil { return true }
+        return lhs! < rhs!
+    }
+    return lhsName.localizedCaseInsensitiveCompare(rhsName) == .orderedAscending
+}
+
+func orderedCupboardItems<Item>(
+    _ items: [Item],
+    order: CupboardOrder,
+    name: (Item) -> String,
+    expiry: (Item) -> String?
+) -> [Item] {
+    switch order {
+    case .az:
+        return items.sorted { name($0).localizedCaseInsensitiveCompare(name($1)) == .orderedAscending }
+    case .za:
+        return items.sorted { name($0).localizedCaseInsensitiveCompare(name($1)) == .orderedDescending }
+    case .expiry:
+        return items.sorted {
+            isBeforeByExpiry(name: name($0), expiry: expiry($0), name: name($1), expiry: expiry($1))
+        }
+    }
+}
+
+/// The cookbook's filters control, used here for sort only. The three chips
+/// stay in the sheet until this is tapped.
+struct CupboardSortButton: View {
+    @Binding var order: CupboardOrder
+    @State private var showSort = false
+
+    private var sorting: Bool { order != .az }
+
+    var body: some View {
+        Button {
+            showSort = true
+        } label: {
+            LucideIcon(.sliders, size: 19)
+                .foregroundStyle(sorting ? .white : Theme.neutral800)
+                .frame(width: 46, height: 46)
+                .background(sorting ? Theme.accent : Theme.surface)
+                .overlay {
+                    if !sorting {
+                        Capsule().strokeBorder(Theme.divider, lineWidth: 1)
+                    }
+                }
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L("Sort"))
+        .sheet(isPresented: $showSort) {
+            CupboardSortSheet(order: $order)
+                .presentationDetents([.height(260)])
+                .presentationDragIndicator(.hidden)
+                .presentationCornerRadius(34)
+        }
+    }
+}
+
+private struct CupboardSortSheet: View {
+    @Binding var order: CupboardOrder
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .font(Theme.body(14, weight: .bold))
+                    .foregroundStyle(Theme.accent700)
+                    .buttonStyle(.plain)
+            }
+            Text("Sort")
+                .font(Theme.display(30))
+                .foregroundStyle(Theme.ink)
+            HStack(spacing: 7) {
+                ChipButton(title: L("A–Z"), selected: order == .az, fillsWidth: true) {
+                    order = .az
+                }
+                ChipButton(title: L("Z–A"), selected: order == .za, fillsWidth: true) {
+                    order = .za
+                }
+                ChipButton(title: L("Expiry"), selected: order == .expiry, fillsWidth: true) {
+                    order = .expiry
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Theme.screenPadding)
+        .padding(.top, 16)
+        .background(Theme.bg.ignoresSafeArea())
+    }
+}
+
 /// Cupboard tab — groceries and medicines in one place. Shopping lives on
 /// the Shop tab. Recipe fit % on the list screen stays on RecipeStore.have.
 struct PantryView: View {
@@ -8,8 +121,13 @@ struct PantryView: View {
     @Environment(MedicineStore.self) private var medicines
 
     var onOpenRecipe: (Int) -> Void = { _ in }
+    @Binding var expiryFocus: ExpiryFocus?
 
     @State private var segment: CupboardSegment = .groceries
+    @AppStorage("anythingIWant.cupboardSort") private var cupboardOrder: CupboardOrder = .az
+    /// Token of the reminder already scrolled to, so a later refresh doesn't
+    /// yank the list back to that row.
+    @State private var revealedToken: UUID?
     @State private var matchMode = false
     @State private var matchSelectedIDs: Set<String> = []
     @State private var presentedSheet: CupboardPresentedSheet?
@@ -42,6 +160,7 @@ struct PantryView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
@@ -50,9 +169,12 @@ struct PantryView: View {
                     .padding(.bottom, 12)
 
                 if segment == .groceries {
-                    stockSearchField
-                        .padding(.horizontal, Theme.screenPadding)
-                        .padding(.bottom, 10)
+                    HStack(spacing: 10) {
+                        stockSearchField
+                        CupboardSortButton(order: $cupboardOrder)
+                    }
+                    .padding(.horizontal, Theme.screenPadding)
+                    .padding(.bottom, 10)
                     itemsToolbar
                         .padding(.horizontal, Theme.screenPadding)
                         .padding(.bottom, 12)
@@ -60,7 +182,14 @@ struct PantryView: View {
                         .padding(.horizontal, Theme.screenPadding)
                         .padding(.bottom, 16)
                 } else {
-                    MedicineView(embedded: true, externalAdd: $requestMedicineAdd)
+                    MedicineView(
+                        embedded: true,
+                        externalAdd: $requestMedicineAdd,
+                        order: $cupboardOrder,
+                        highlightedID: medicineHighlightID,
+                        focusToken: medicineHighlightID == nil ? nil : expiryFocus?.token,
+                        onConsumeHighlight: { expiryFocus = nil }
+                    )
                         .padding(.horizontal, Theme.screenPadding)
                         .padding(.bottom, 16)
                 }
@@ -94,33 +223,18 @@ struct PantryView: View {
         .onChange(of: matchMode) { _, enabled in
             if !enabled { matchSelectedIDs = [] }
         }
-        // A tapped expiry reminder: show the right segment and open the item.
-        // Also retried when items arrive, for a tap that launched the app
-        // before the list had loaded.
-        .onAppear { openPendingItem() }
-        .onChange(of: pantry.pendingItemLink) { _, _ in openPendingItem() }
-        .onChange(of: pantry.items) { _, _ in openPendingItem() }
-        .onChange(of: pantry.isLoading) { _, _ in openPendingItem() }
-    }
-
-    private func openPendingItem() {
-        guard let link = pantry.pendingItemLink else { return }
-        switch link.kind {
-        case .medicine:
-            matchMode = false
-            segment = .medicines
-            medicines.pendingOpenID = link.id
-            pantry.pendingItemLink = nil
-        case .grocery:
-            matchMode = false
-            segment = .groceries
-            if let item = pantry.items.first(where: { $0.id == link.id }) {
-                presentedSheet = .editItem(item)
-                pantry.pendingItemLink = nil
-            } else if !pantry.isLoading {
-                // Deleted since the reminder was scheduled: the list is shown.
-                pantry.pendingItemLink = nil
-            }
+        .onAppear {
+            revealExpiryFocus(using: proxy)
+        }
+        .onChange(of: expiryFocus?.token) { _, _ in
+            revealExpiryFocus(using: proxy)
+        }
+        .onChange(of: pantry.items) { _, _ in
+            revealExpiryFocus(using: proxy)
+        }
+        .onChange(of: medicines.items) { _, _ in
+            revealExpiryFocus(using: proxy)
+        }
         }
     }
 
@@ -219,16 +333,31 @@ struct PantryView: View {
         .clipShape(Capsule())
     }
 
+    private var stockQueryText: String {
+        stockQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private func groceryMatches(_ item: PantryItem, query: String) -> Bool {
+        guard !query.isEmpty else { return true }
+        return item.name.lowercased().contains(query)
+            || item.pantryCategories.contains { $0.lowercased().contains(query) }
+    }
+
     private var filteredGroupedItems: [(category: String, items: [PantryItem])] {
-        let q = stockQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return pantry.groupedItems }
-        return pantry.groupedItems.compactMap { group in
-            let rows = group.items.filter {
-                $0.name.lowercased().contains(q)
-                    || $0.pantryCategories.contains { name in name.lowercased().contains(q) }
+        let q = stockQueryText
+        let groups: [(category: String, items: [PantryItem])]
+        if q.isEmpty {
+            groups = pantry.groupedItems
+        } else {
+            groups = pantry.groupedItems.compactMap { group in
+                let rows = group.items.filter { groceryMatches($0, query: q) }
+                guard !rows.isEmpty else { return nil }
+                return (group.category, rows)
             }
-            guard !rows.isEmpty else { return nil }
-            return (group.category, rows)
+        }
+        guard cupboardOrder != .az else { return groups }
+        return groups.map { group in
+            (group.category, orderedCupboardItems(group.items, order: cupboardOrder, name: \.name, expiry: \.expiry))
         }
     }
 
@@ -259,6 +388,7 @@ struct PantryView: View {
             }
         }
     }
+
 
     // MARK: - Items
 
@@ -311,6 +441,7 @@ struct PantryView: View {
 
                     ForEach(group.items) { item in
                         pantryRow(item)
+                            .id(rowAnchorID(item: item, category: group.category))
                     }
                 }
                 .padding(.bottom, 18)
@@ -366,7 +497,13 @@ struct PantryView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
-        .cardBackground(radius: 22)
+        .cardBackground(radius: 22, fill: isExpiryHighlight(item.id) ? Theme.accent100 : Theme.surface)
+        .overlay {
+            if isExpiryHighlight(item.id) {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(Theme.accent, lineWidth: 2)
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .onTapGesture {
             if matchMode {
@@ -376,6 +513,7 @@ struct PantryView: View {
                     matchSelectedIDs.insert(item.id)
                 }
             } else {
+                expiryFocus = nil
                 presentedSheet = .editItem(item)
             }
         }
@@ -467,6 +605,72 @@ struct PantryView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.sage100)
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+
+    private var medicineHighlightID: String? {
+        guard let focus = expiryFocus else { return nil }
+        switch locatedKind(for: focus.id) ?? focus.kind {
+        case .medicine: return focus.id
+        case .grocery, nil: return nil
+        }
+    }
+
+    private func isExpiryHighlight(_ id: String) -> Bool {
+        guard expiryFocus?.id == id else { return false }
+        switch locatedKind(for: id) ?? expiryFocus?.kind {
+        case .grocery: return true
+        case .medicine, nil: return false
+        }
+    }
+
+    private func locatedKind(for id: String) -> ExpiryKind? {
+        if pantry.items.contains(where: { $0.id == id }) { return .grocery }
+        if medicines.items.contains(where: { $0.id == id }) { return .medicine }
+        return nil
+    }
+
+    /// First copy of a multi-category item keeps the plain id so scrollTo can find it.
+    private func rowAnchorID(item: PantryItem, category: String) -> String {
+        let anchor = filteredGroupedItems.first { $0.items.contains { $0.id == item.id } }?.category
+        return category == anchor ? item.id : "\(item.id)#\(category)"
+    }
+
+    private func revealExpiryFocus(using proxy: ScrollViewProxy) {
+        guard let focus = expiryFocus else { return }
+        let located = locatedKind(for: focus.id)
+        switch located ?? focus.kind {
+        case .grocery:
+            segment = .groceries
+            stockQuery = ""
+            matchMode = false
+            presentedSheet = nil
+        case .medicine:
+            segment = .medicines
+            presentedSheet = nil
+        case nil:
+            return
+        }
+        guard located != nil else { return }
+        guard revealedToken != focus.token else { return }
+        revealedToken = focus.token
+        let id = focus.id
+        Task { @MainActor in
+            for _ in 0..<2 {
+                try? await Task.sleep(for: .milliseconds(160))
+                guard expiryFocus?.id == id else { return }
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    proxy.scrollTo(id, anchor: .center)
+                }
+            }
+            // Then open the grocery itself, so the reminder lands on its edit
+            // sheet (medicines do the same in MedicineView.applyExpiryFocus).
+            try? await Task.sleep(for: .milliseconds(250))
+            guard expiryFocus?.id == id,
+                  located == .grocery,
+                  let item = pantry.items.first(where: { $0.id == id })
+            else { return }
+            presentedSheet = .editItem(item)
+        }
     }
 
 }

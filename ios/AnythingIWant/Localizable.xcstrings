@@ -747,6 +747,30 @@
     "Instagram reel or recipe page" : {
       "extractionState" : "manual"
     },
+    "Installed %@ · %lld days left" : {
+      "extractionState" : "manual"
+    },
+    "Installed %@ · 1 day left" : {
+      "extractionState" : "manual"
+    },
+    "Expiring in %lld hours - Reinstall!" : {
+      "extractionState" : "manual"
+    },
+    "Expiring in %lld hours %lld min - Reinstall!" : {
+      "extractionState" : "manual"
+    },
+    "Expiring in %lld min - Reinstall!" : {
+      "extractionState" : "manual"
+    },
+    "Expiring in 1 hour - Reinstall!" : {
+      "extractionState" : "manual"
+    },
+    "Expiring in 1 hour %lld min - Reinstall!" : {
+      "extractionState" : "manual"
+    },
+    "Expiring in 1 min - Reinstall!" : {
+      "extractionState" : "manual"
+    },
     "Items" : {
       "extractionState" : "manual"
     },

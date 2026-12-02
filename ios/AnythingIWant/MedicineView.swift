@@ -7,13 +7,29 @@ struct MedicineView: View {
 
     var embedded = false
     @Binding var externalAdd: Bool
+    @Binding var order: CupboardOrder
+    /// Set when an expiry reminder opened this medicine. Nil otherwise.
+    var highlightedID: String? = nil
+    var focusToken: UUID? = nil
+    var onConsumeHighlight: () -> Void = {}
 
     @State private var presentedSheet: MedicinePresentedSheet?
     @State private var query = ""
 
-    init(embedded: Bool = false, externalAdd: Binding<Bool> = .constant(false)) {
+    init(
+        embedded: Bool = false,
+        externalAdd: Binding<Bool> = .constant(false),
+        order: Binding<CupboardOrder> = .constant(.az),
+        highlightedID: String? = nil,
+        focusToken: UUID? = nil,
+        onConsumeHighlight: @escaping () -> Void = {}
+    ) {
         self.embedded = embedded
         self._externalAdd = externalAdd
+        self._order = order
+        self.highlightedID = highlightedID
+        self.focusToken = focusToken
+        self.onConsumeHighlight = onConsumeHighlight
     }
 
     private enum MedicinePresentedSheet: Identifiable {
@@ -59,11 +75,10 @@ struct MedicineView: View {
             presentedSheet = .addItem
             externalAdd = false
         }
-        // A tapped expiry reminder for a medicine (see PantryView).
-        .onAppear { openPendingMedicine() }
-        .onChange(of: medicines.pendingOpenID) { _, _ in openPendingMedicine() }
-        .onChange(of: medicines.items) { _, _ in openPendingMedicine() }
-        .onChange(of: medicines.isLoading) { _, _ in openPendingMedicine() }
+        .onAppear { applyExpiryFocus() }
+        .onChange(of: focusToken) { _, _ in
+            applyExpiryFocus()
+        }
         .sheet(item: $presentedSheet) { sheet in
             sheetContent(for: sheet)
                 .presentationDetents([.large])
@@ -81,17 +96,6 @@ struct MedicineView: View {
             Button("OK", role: .cancel) {}
         } message: { message in
             Text(message)
-        }
-    }
-
-    private func openPendingMedicine() {
-        guard let id = medicines.pendingOpenID else { return }
-        if let item = medicines.items.first(where: { $0.id == id }) {
-            presentedSheet = .editItem(item)
-            medicines.pendingOpenID = nil
-        } else if !medicines.isLoading {
-            // Deleted since the reminder was scheduled: the list is shown.
-            medicines.pendingOpenID = nil
         }
     }
 
@@ -142,36 +146,54 @@ struct MedicineView: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 9) {
-            LucideIcon(.search, size: 17)
-                .foregroundStyle(Theme.neutral600)
-            TextField(L("Search your medicines"), text: $query)
-                .font(Theme.body(14.5))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+        HStack(spacing: 10) {
+            HStack(spacing: 9) {
+                LucideIcon(.search, size: 17)
+                    .foregroundStyle(Theme.neutral600)
+                TextField(L("Search your medicines"), text: $query)
+                    .font(Theme.body(14.5))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 46)
+            .background(Theme.surface)
+            .overlay(Capsule().strokeBorder(Theme.divider, lineWidth: 1))
+            .clipShape(Capsule())
+            CupboardSortButton(order: $order)
         }
-        .padding(.horizontal, 16)
-        .frame(height: 46)
-        .background(Theme.surface)
-        .overlay(Capsule().strokeBorder(Theme.divider, lineWidth: 1))
-        .clipShape(Capsule())
     }
 
     private var filterActive: Bool {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var queryText: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private func medicineMatches(_ item: MedicineItem, query: String) -> Bool {
+        guard !query.isEmpty else { return true }
+        return item.name.lowercased().contains(query)
+            || item.purpose.lowercased().contains(query)
+            || item.categories.contains { $0.lowercased().contains(query) }
+    }
+
     private var filteredGroupedItems: [(category: String, items: [MedicineItem])] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return medicines.groupedItems }
-        return medicines.groupedItems.compactMap { group in
-            let rows = group.items.filter {
-                $0.name.lowercased().contains(q)
-                    || $0.purpose.lowercased().contains(q)
-                    || $0.categories.contains { name in name.lowercased().contains(q) }
+        let q = queryText
+        let groups: [(category: String, items: [MedicineItem])]
+        if q.isEmpty {
+            groups = medicines.groupedItems
+        } else {
+            groups = medicines.groupedItems.compactMap { group in
+                let rows = group.items.filter { medicineMatches($0, query: q) }
+                guard !rows.isEmpty else { return nil }
+                return (group.category, rows)
             }
-            guard !rows.isEmpty else { return nil }
-            return (group.category, rows)
+        }
+        guard order != .az else { return groups }
+        return groups.map { group in
+            (group.category, orderedCupboardItems(group.items, order: order, name: \.name, expiry: \.expiry))
         }
     }
 
@@ -199,6 +221,7 @@ struct MedicineView: View {
 
                     ForEach(group.items) { item in
                         medicineRow(item)
+                            .id(rowAnchorID(item: item, category: group.category))
                     }
                 }
                 .padding(.bottom, 18)
@@ -251,9 +274,16 @@ struct MedicineView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
-        .cardBackground(radius: 22)
+        .cardBackground(radius: 22, fill: highlightedID == item.id ? Theme.accent100 : Theme.surface)
+        .overlay {
+            if highlightedID == item.id {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(Theme.accent, lineWidth: 2)
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .onTapGesture {
+            onConsumeHighlight()
             presentedSheet = .editItem(item)
         }
         .accessibilityAddTraits(.isButton)
@@ -277,6 +307,29 @@ struct MedicineView: View {
             foreground: expiry.foreground,
             border: expiry.border
         )
+    }
+
+    private func applyExpiryFocus() {
+        guard focusToken != nil else { return }
+        query = ""
+        presentedSheet = nil
+        // Open the medicine the reminder was about, once PantryView has
+        // scrolled it into view.
+        guard let id = highlightedID else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(650))
+            guard highlightedID == id,
+                  let item = medicines.items.first(where: { $0.id == id })
+            else { return }
+            presentedSheet = .editItem(item)
+        }
+    }
+
+    /// First copy of a multi-category item keeps the plain id so the cupboard
+    /// scroll view can find it.
+    private func rowAnchorID(item: MedicineItem, category: String) -> String {
+        let anchor = filteredGroupedItems.first { $0.items.contains { $0.id == item.id } }?.category
+        return category == anchor ? item.id : "\(item.id)#\(category)"
     }
 
     private func metaChip(
@@ -330,7 +383,7 @@ extension MedicineItem {
         let today = Calendar.current.startOfDay(for: Date())
         let day = Calendar.current.startOfDay(for: date)
         let diff = Calendar.current.dateComponents([.day], from: today, to: day).day ?? 0
-        // dd-mm-yy, like the web app; parseExpiryDate reads the date at UTC
+        // 26 Nov 2027, like the web app; parseExpiryDate reads the date at UTC
         // midnight, so format it in UTC too.
         let fullDate = shortDateString(date, utc: true)
         if diff < 0 {
