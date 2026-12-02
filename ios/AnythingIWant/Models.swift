@@ -1144,6 +1144,43 @@ enum DeepLinkRoute: Equatable {
     case pantry
     case surprise
     case have([String])
+    /// A tapped expiry reminder: open this grocery or medicine in Cupboard.
+    case cupboardItem(CupboardItemLink)
+}
+
+/// Which Cupboard item an expiry reminder is about — carried in the
+/// notification's userInfo (see ExpiryNotifications) and handed to the
+/// Cupboard tab when it's tapped (see NotificationRouter, PantryView).
+struct CupboardItemLink: Equatable {
+    enum Kind: String {
+        case grocery
+        case medicine
+    }
+
+    let kind: Kind
+    let id: String
+
+    private static let kindKey = "cupboardItemKind"
+    private static let idKey = "cupboardItemID"
+
+    var userInfo: [String: String] {
+        [Self.kindKey: kind.rawValue, Self.idKey: id]
+    }
+
+    init(kind: Kind, id: String) {
+        self.kind = kind
+        self.id = id
+    }
+
+    init?(userInfo: [AnyHashable: Any]) {
+        guard let rawKind = userInfo[Self.kindKey] as? String,
+              let kind = Kind(rawValue: rawKind),
+              let id = userInfo[Self.idKey] as? String,
+              !id.isEmpty
+        else { return nil }
+        self.kind = kind
+        self.id = id
+    }
 }
 
 /// Suggested chips on Add/Edit. People can type extra tags; those join the

@@ -59,6 +59,11 @@ struct MedicineView: View {
             presentedSheet = .addItem
             externalAdd = false
         }
+        // A tapped expiry reminder for a medicine (see PantryView).
+        .onAppear { openPendingMedicine() }
+        .onChange(of: medicines.pendingOpenID) { _, _ in openPendingMedicine() }
+        .onChange(of: medicines.items) { _, _ in openPendingMedicine() }
+        .onChange(of: medicines.isLoading) { _, _ in openPendingMedicine() }
         .sheet(item: $presentedSheet) { sheet in
             sheetContent(for: sheet)
                 .presentationDetents([.large])
@@ -76,6 +81,17 @@ struct MedicineView: View {
             Button("OK", role: .cancel) {}
         } message: { message in
             Text(message)
+        }
+    }
+
+    private func openPendingMedicine() {
+        guard let id = medicines.pendingOpenID else { return }
+        if let item = medicines.items.first(where: { $0.id == id }) {
+            presentedSheet = .editItem(item)
+            medicines.pendingOpenID = nil
+        } else if !medicines.isLoading {
+            // Deleted since the reminder was scheduled: the list is shown.
+            medicines.pendingOpenID = nil
         }
     }
 

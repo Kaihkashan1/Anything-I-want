@@ -518,6 +518,11 @@ struct RootView: View {
                 recipesPath = NavigationPath()
                 recipesPath.append(recipe.id)
             }
+        case .cupboardItem(let link):
+            // Close whatever sheet is up so the item's editor can open.
+            activeSheet = nil
+            selectedTab = .pantry
+            pantryStore.pendingItemLink = link
         }
         store.pendingRoute = nil
     }

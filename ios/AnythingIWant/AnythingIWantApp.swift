@@ -8,6 +8,7 @@ func L(_ value: String.LocalizationValue) -> String {
 
 @main
 struct AnythingIWantApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var store = RecipeStore()
     @State private var pantryStore = PantryStore()
     @State private var medicineStore = MedicineStore()
@@ -29,6 +30,13 @@ struct AnythingIWantApp: App {
                 .environment(\.locale, Locale(identifier: "en"))
                 .onOpenURL { url in
                     store.pendingRoute = Self.route(for: url)
+                }
+                .onAppear {
+                    // A tapped expiry reminder routes like a deep link.
+                    let recipes = store
+                    NotificationRouter.shared.onRoute = { route in
+                        recipes.pendingRoute = route
+                    }
                 }
         }
     }

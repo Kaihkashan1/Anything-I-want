@@ -94,6 +94,34 @@ struct PantryView: View {
         .onChange(of: matchMode) { _, enabled in
             if !enabled { matchSelectedIDs = [] }
         }
+        // A tapped expiry reminder: show the right segment and open the item.
+        // Also retried when items arrive, for a tap that launched the app
+        // before the list had loaded.
+        .onAppear { openPendingItem() }
+        .onChange(of: pantry.pendingItemLink) { _, _ in openPendingItem() }
+        .onChange(of: pantry.items) { _, _ in openPendingItem() }
+        .onChange(of: pantry.isLoading) { _, _ in openPendingItem() }
+    }
+
+    private func openPendingItem() {
+        guard let link = pantry.pendingItemLink else { return }
+        switch link.kind {
+        case .medicine:
+            matchMode = false
+            segment = .medicines
+            medicines.pendingOpenID = link.id
+            pantry.pendingItemLink = nil
+        case .grocery:
+            matchMode = false
+            segment = .groceries
+            if let item = pantry.items.first(where: { $0.id == link.id }) {
+                presentedSheet = .editItem(item)
+                pantry.pendingItemLink = nil
+            } else if !pantry.isLoading {
+                // Deleted since the reminder was scheduled: the list is shown.
+                pantry.pendingItemLink = nil
+            }
+        }
     }
 
     @ViewBuilder

@@ -61,10 +61,10 @@ enum ExpiryNotifications {
     ) -> [UNNotificationRequest] {
         var candidates: [(Date, UNNotificationRequest)] = []
         for item in pantry {
-            appendCandidates(name: item.name, expiry: item.expiry, id: item.id, into: &candidates)
+            appendCandidates(name: item.name, expiry: item.expiry, id: item.id, kind: .grocery, into: &candidates)
         }
         for item in medicines {
-            appendCandidates(name: item.name, expiry: item.expiry, id: item.id, into: &candidates)
+            appendCandidates(name: item.name, expiry: item.expiry, id: item.id, kind: .medicine, into: &candidates)
         }
         return candidates
             .sorted { $0.0 < $1.0 }
@@ -76,6 +76,7 @@ enum ExpiryNotifications {
         name: String,
         expiry: String?,
         id: String,
+        kind: CupboardItemLink.Kind,
         into candidates: inout [(Date, UNNotificationRequest)]
     ) {
         guard let expiry, let day = parseExpiry(expiry) else { return }
@@ -97,6 +98,9 @@ enum ExpiryNotifications {
                 ? L("\(name) expires today.")
                 : L("\(name) expires in \(lead) days.")
             content.sound = .default
+            // Read back by NotificationRouter when the reminder is tapped,
+            // to open this item in the Cupboard tab.
+            content.userInfo = CupboardItemLink(kind: kind, id: id).userInfo
 
             let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
             let request = UNNotificationRequest(

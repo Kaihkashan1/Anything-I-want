@@ -17,6 +17,9 @@ final class PantryStore {
         }
     }
     var toBuy: [ToBuyItem] = []
+    /// Set when an expiry reminder is tapped (RootView); PantryView picks
+    /// the segment and opens the item, then clears it.
+    var pendingItemLink: CupboardItemLink?
     var isLoading = false
     var actionError: String?
     /// Same reasoning as RecipeStore.lastRefreshError — an automatic refresh

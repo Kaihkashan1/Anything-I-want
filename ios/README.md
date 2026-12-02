@@ -43,6 +43,7 @@ The Home Screen icon is the open box with a question mark in `Assets.xcassets`. 
 
 - Header kicker: `N items · M to buy`. Segments: **Items** / **To buy**.
 - **Items**: search with **Search what's in stock** (name or category). **Select items to match** finds recipes that use selected stock (best-effort, independent of Cookbook fit %). Add/edit sheet: name, category, amount + unit, open/unopened, optional expiry, notes. Expiry badges: outline date when far out; sage **Expires in N days** at 4–7 days; terracotta **Expires in 2 days** / **Expires today** inside 3 days; **Expired** once past.
+- **Expiry reminders**: groceries and medicines with an expiry date get a notification at 9:00 seven days before, three days before and on the day. Tapping one opens Cupboard on the right list (Groceries or Medicines) with that item's edit sheet open; if the item was deleted since, the list is shown.
 - **To buy**: search with **Search items to buy**, then add field + checklist. Each row has a **qty** pill (editable; recipe adds prefill it). Stock and to-buy searches are independent — switching segments does not clear the other.
 
 ## Settings
