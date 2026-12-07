@@ -82,6 +82,63 @@ func normalizePantryCategoryName(_ raw: String) -> String? {
     return canonicalPantryCategory(clipped)
 }
 
+let defaultPackCategories = [
+    "Medicines", "Clothes", "Toiletries", "Documents", "Electronics", "Other",
+]
+let maxPackCategoryLength = 40
+let maxPackCategories = 32
+
+func isBuiltInPackCategory(_ name: String) -> Bool {
+    defaultPackCategories.contains {
+        $0.caseInsensitiveCompare(name.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+    }
+}
+
+func canonicalPackCategory(_ raw: String) -> String {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return "Other" }
+    if let known = defaultPackCategories.first(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+        return known
+    }
+    return trimmed
+}
+
+func normalizePackCategoryName(_ raw: String) -> String? {
+    let collapsed = raw.split(separator: " ").joined(separator: " ")
+    guard !collapsed.isEmpty else { return nil }
+    let clipped = collapsed.count > maxPackCategoryLength
+        ? String(collapsed.prefix(maxPackCategoryLength)).trimmingCharacters(in: .whitespaces)
+        : collapsed
+    guard !clipped.isEmpty else { return nil }
+    return canonicalPackCategory(clipped)
+}
+
+func packCategoriesOnItems(_ items: [ToBuyItem]) -> [String] {
+    let aisles = Set(defaultPantryCategories.map { $0.lowercased() })
+    return items.compactMap { item in
+        guard item.list == "take_to_india" || item.list == "bring_to_germany" else { return nil }
+        guard !aisles.contains(item.category.lowercased()) else { return nil }
+        return item.category
+    }
+}
+
+func mergePackCategories(stored: [String], itemCategories: [String]) -> [String] {
+    var names: [String] = []
+    var seen = Set<String>()
+    let source = stored.isEmpty ? defaultPackCategories : stored
+    for raw in source + itemCategories {
+        guard let name = normalizePackCategoryName(raw) else { continue }
+        let key = name.lowercased()
+        guard !seen.contains(key) else { continue }
+        seen.insert(key)
+        names.append(name)
+        if names.count >= maxPackCategories { break }
+    }
+    let rest = names.filter { $0.caseInsensitiveCompare("Other") != .orderedSame }
+    let trimmed = rest.count >= maxPackCategories ? Array(rest.prefix(maxPackCategories - 1)) : rest
+    return trimmed + ["Other"]
+}
+
 func mergePantryCategories(stored: [String], itemCategories: [String]) -> [String] {
     var names: [String] = []
     var seen = Set<String>()
@@ -624,7 +681,14 @@ struct PantryInventoryResponse: Codable {
 }
 
 struct ToBuyResponse: Codable {
-    let items: [ToBuyItem]
+    var items: [ToBuyItem]
+    /// Packing groups for India and Germany. Nil on a save means "don't change them".
+    var categories: [String]?
+
+    init(items: [ToBuyItem], categories: [String]? = nil) {
+        self.items = items
+        self.categories = categories
+    }
 }
 
 struct ToBuySourceChange: Encodable {

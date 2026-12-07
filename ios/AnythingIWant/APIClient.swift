@@ -431,11 +431,11 @@ struct APIClient {
         return try Self.decoder.decode(TasksResponse.self, from: data)
     }
 
-    func fetchToBuy(secret: String) async throws -> [ToBuyItem] {
-        try await decodeJSON(ToBuyResponse.self, from: get("/api/to-buy", secret: secret)).items
+    func fetchToBuy(secret: String) async throws -> ToBuyResponse {
+        try await decodeJSON(ToBuyResponse.self, from: get("/api/to-buy", secret: secret))
     }
 
-    func updateToBuy(items: [ToBuyItem], secret: String) async throws -> [ToBuyItem] {
+    func updateToBuy(items: [ToBuyItem], categories: [String]? = nil, secret: String) async throws -> ToBuyResponse {
         guard let base = URL(string: trimmedBase),
               let url = URL(string: "/api/to-buy", relativeTo: base)
         else { throw APIError.badURL }
@@ -449,7 +449,7 @@ struct APIClient {
         if !trimmedSecret.isEmpty {
             request.setValue(trimmedSecret, forHTTPHeaderField: "X-Anything-I-Want-Key")
         }
-        request.httpBody = try JSONEncoder().encode(ToBuyResponse(items: items))
+        request.httpBody = try JSONEncoder().encode(ToBuyResponse(items: items, categories: categories))
 
         let data: Data
         let response: URLResponse
@@ -463,7 +463,7 @@ struct APIClient {
         guard (200 ..< 300).contains(status) else {
             try throwForStatus(status, data: data)
         }
-        return try Self.decoder.decode(ToBuyResponse.self, from: data).items
+        return try Self.decoder.decode(ToBuyResponse.self, from: data)
     }
 
     func addToBuySource(text: String, qty: String, recipeID: Int?, category: String? = nil, notes: String? = nil, secret: String) async throws -> [ToBuyItem] {

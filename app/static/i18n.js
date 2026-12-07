@@ -230,6 +230,7 @@ const I18N = {
     groceries: "Groceries",
     addCategory: "Add category",
     newCategory: "New category",
+    packCategoryNote: "Deleting a category moves its items to \"Other\".",
     addItem: "Add item",
     inStock: "In stock",
     toBuy: "Buy",

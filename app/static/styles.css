@@ -802,6 +802,19 @@ button.card-body {
   margin-left: 0;
 }
 
+.pack-category-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.pack-category-row span {
+  font-size: 0.95rem;
+}
+
 .view-header h2 {
   margin: 0;
   font-size: 1.15rem;
@@ -912,10 +925,22 @@ button.card-body {
   display: flex;
   align-items: flex-start;
   gap: 0.75rem;
-  margin-bottom: 0.45rem;
+  margin-bottom: 0;
 }
 
-.to-buy-heading h2 { flex: 1; min-width: 0; }
+.to-buy-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.28rem;
+}
+
+.to-buy-heading h2 { width: 100%; }
+
+.to-buy-main .inventory-meta,
+.to-buy-main .meta { margin: 0; }
 
 .to-buy-card.checked h2 {
   text-decoration: line-through;

@@ -10,7 +10,8 @@ struct ToBuyItemSheet: View {
     var title: String = "Add to buy"
     var prompt: String = "What do you need?"
     var saveTitle: String = "Save"
-    var showsCategoryAndQty = true
+    private var showsCategory = true
+    var showsQuantity = true
     var item: ToBuyItem? = nil
     var onSave: (_ text: String, _ category: String?, _ qty: String, _ notes: String) -> Void
 
@@ -24,7 +25,8 @@ struct ToBuyItemSheet: View {
         title: String = "Add to buy",
         prompt: String = "What do you need?",
         saveTitle: String = "Save",
-        showsCategoryAndQty: Bool = true,
+        showsCategory: Bool = true,
+        showsQuantity: Bool = true,
         item: ToBuyItem? = nil,
         onSave: @escaping (_ text: String, _ category: String?, _ qty: String, _ notes: String) -> Void
     ) {
@@ -32,7 +34,8 @@ struct ToBuyItemSheet: View {
         self.title = title
         self.prompt = prompt
         self.saveTitle = saveTitle
-        self.showsCategoryAndQty = showsCategoryAndQty
+        self.showsCategory = showsCategory
+        self.showsQuantity = showsQuantity
         self.item = item
         self.onSave = onSave
         _text = State(initialValue: item?.text ?? "")
@@ -68,7 +71,7 @@ struct ToBuyItemSheet: View {
                         .overlay(Capsule().strokeBorder(Theme.divider, lineWidth: 1))
                         .clipShape(Capsule())
 
-                    if showsCategoryAndQty {
+                    if showsCategory {
                         field(kicker: L("Category")) {
                             FlowLayout(spacing: 7) {
                                 ForEach(categories, id: \.self) { option in
@@ -78,7 +81,9 @@ struct ToBuyItemSheet: View {
                                 }
                             }
                         }
+                    }
 
+                    if showsQuantity {
                         field(kicker: L("Quantity")) {
                             TextField("e.g. 2 cups", text: $qty)
                                 .font(Theme.body(14))
@@ -157,8 +162,8 @@ struct ToBuyItemSheet: View {
         guard !trimmed.isEmpty else { return }
         onSave(
             trimmed,
-            showsCategoryAndQty ? category : nil,
-            showsCategoryAndQty ? qty.trimmingCharacters(in: .whitespacesAndNewlines) : "",
+            showsCategory ? category : nil,
+            showsQuantity ? qty.trimmingCharacters(in: .whitespacesAndNewlines) : "",
             notes.trimmingCharacters(in: .whitespacesAndNewlines)
         )
         dismiss()

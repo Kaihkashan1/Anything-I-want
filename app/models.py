@@ -205,6 +205,9 @@ class ToBuyItem(BaseModel):
 
 class ToBuyUpdate(BaseModel):
     items: list[ToBuyItem] = Field(default_factory=list)
+    # Packing groups shared by India and Germany. Omitted means "leave the
+    # stored list alone" so a save that only changes items keeps extra names.
+    categories: list[str] | None = None
 
 
 class ToBuySourceChange(BaseModel):

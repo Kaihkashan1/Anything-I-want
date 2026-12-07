@@ -19,10 +19,12 @@ struct ShopView: View {
     private enum ShopPresentedSheet: Identifiable {
         case add
         case edit(ToBuyItem)
+        case categories
         var id: String {
             switch self {
             case .add: "add"
             case .edit(let item): "edit-\(item.id)"
+            case .categories: "categories"
             }
         }
     }
@@ -65,7 +67,7 @@ struct ShopView: View {
         switch segment {
         case .groceries: names = pantry.categories
         case .medicines: names = medicines.categories
-        case .takeToIndia, .bringToGermany: names = pantry.categories + medicines.categories
+        case .takeToIndia, .bringToGermany: names = pantry.packCategories
         }
         var order: [String] = []
         var seen = Set<String>()
@@ -127,7 +129,8 @@ struct ShopView: View {
                 title: addTitle,
                 prompt: addPrompt,
                 saveTitle: L("Save"),
-                showsCategoryAndQty: mode == .shop
+                showsCategory: true,
+                showsQuantity: mode == .shop
             ) { text, category, qty, notes in
                 pantry.addToBuy(text, qty: qty, category: category, notes: notes, list: segment.listKey)
             }
@@ -137,11 +140,14 @@ struct ShopView: View {
                 title: L("Edit item"),
                 prompt: addPrompt,
                 saveTitle: L("Save"),
-                showsCategoryAndQty: mode == .shop,
+                showsCategory: true,
+                showsQuantity: mode == .shop,
                 item: item
             ) { text, category, qty, notes in
                 pantry.updateToBuy(id: item.id, text: text, category: category, qty: qty, notes: notes)
             }
+        case .categories:
+            PackCategoriesSheet()
         }
     }
 
@@ -162,6 +168,13 @@ struct ShopView: View {
                 ShareListButton(
                     text: ListExport.checklist(currentItems, listKey: segment.listKey, categories: shopCategories)
                 )
+
+                if mode == .pack {
+                    CircleIconButton(lucide: .gear) {
+                        presentedSheet = .categories
+                    }
+                    .accessibilityLabel(L("Categories"))
+                }
 
                 Button {
                     presentedSheet = .add
@@ -295,6 +308,13 @@ struct ShopView: View {
         return rows
     }
 
+    /// Open rows stay alphabetical, then checked ones sink below them.
+    /// Both Pack and Shop use this inside each category.
+    private func packComesBefore(_ lhs: ToBuyItem, _ rhs: ToBuyItem) -> Bool {
+        if lhs.checked != rhs.checked { return !lhs.checked }
+        return lhs.text.localizedCaseInsensitiveCompare(rhs.text) == .orderedAscending
+    }
+
     private var groupedToBuy: [(category: String, items: [ToBuyItem])] {
         var order: [String] = []
         var seen = Set<String>()
@@ -309,7 +329,7 @@ struct ShopView: View {
             let rows = filteredToBuy.filter {
                 $0.category.caseInsensitiveCompare(name) == .orderedSame
             }
-            .sorted { $0.text.localizedCaseInsensitiveCompare($1.text) == .orderedAscending }
+            .sorted(by: packComesBefore)
             guard !rows.isEmpty else { return nil }
             return (name, rows)
         }
@@ -329,10 +349,6 @@ struct ShopView: View {
                 .foregroundStyle(Theme.neutral600)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 44)
-        } else if mode == .pack {
-            ForEach(filteredToBuy.sorted { $0.text.localizedCaseInsensitiveCompare($1.text) == .orderedAscending }) { item in
-                toBuyRow(item)
-            }
         } else {
             ForEach(groupedToBuy, id: \.category) { group in
                 VStack(alignment: .leading, spacing: 9) {
@@ -350,7 +366,10 @@ struct ShopView: View {
     }
 
     private func toBuyRow(_ item: ToBuyItem) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+        let showsQty = mode == .shop && !item.qty.isEmpty
+        let showsRecipes = mode == .shop && item.recipeSourceCount > 1
+        let hasDetail = !item.notes.isEmpty || showsQty || showsRecipes
+        return HStack(alignment: hasDetail ? .top : .center, spacing: 12) {
             Button {
                 pantry.toggleChecked(id: item.id)
             } label: {
@@ -360,6 +379,7 @@ struct ShopView: View {
                     .frame(width: 22, height: 22)
             }
             .buttonStyle(.plain)
+            .padding(.top, hasDetail ? 1 : 0)
             .accessibilityLabel(item.checked ? L("Uncheck \(item.text)") : L("Check \(item.text)"))
 
             VStack(alignment: .leading, spacing: 5) {
@@ -376,9 +396,9 @@ struct ShopView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                if mode == .shop, !item.qty.isEmpty || item.recipeSourceCount > 1 {
+                if showsQty || showsRecipes {
                     HStack(spacing: 6) {
-                        if !item.qty.isEmpty {
+                        if showsQty {
                             Text(item.qty)
                                 .font(Theme.body(10.5, weight: .semibold))
                                 .foregroundStyle(Theme.neutral700)
@@ -387,7 +407,7 @@ struct ShopView: View {
                                 .background(Theme.neutral100)
                                 .clipShape(Capsule())
                         }
-                        if item.recipeSourceCount > 1 {
+                        if showsRecipes {
                             Text(L("\(item.recipeSourceCount) recipes"))
                                 .font(Theme.body(10.5, weight: .semibold))
                                 .foregroundStyle(Theme.neutral700)
@@ -414,5 +434,117 @@ struct ShopView: View {
         }
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(item.text)
+    }
+}
+
+/// Add, rename, or remove packing groups. The six built-in names stay.
+private struct PackCategoriesSheet: View {
+    @Environment(PantryStore.self) private var pantry
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var newCategory = ""
+    @State private var categoryToDelete: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Capsule()
+                .fill(Theme.neutral300)
+                .frame(width: 44, height: 5)
+                .padding(.top, 12)
+                .padding(.bottom, 16)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(L("Categories"))
+                        .font(Theme.display(22))
+                        .foregroundStyle(Theme.ink)
+
+                    VStack(alignment: .leading, spacing: 9) {
+                        ForEach(pantry.packCategories, id: \.self) { name in
+                            CategoryRenameRow(
+                                name: name,
+                                locked: isBuiltInPackCategory(name),
+                                onRename: { pantry.renamePackCategory(name, to: $0) },
+                                onDelete: { categoryToDelete = name }
+                            )
+                        }
+                    }
+
+                    Text("Deleting a category moves its items to \"Other\".")
+                        .font(Theme.body(12))
+                        .foregroundStyle(Theme.neutral600)
+
+                    HStack(spacing: 9) {
+                        TextField(L("New category"), text: $newCategory)
+                            .font(Theme.body(14.5))
+                            .textInputAutocapitalization(.words)
+                            .padding(.horizontal, 18)
+                            .frame(height: 48)
+                            .background(Theme.surface)
+                            .overlay(Capsule().strokeBorder(Theme.divider, lineWidth: 1))
+                            .clipShape(Capsule())
+                            .onSubmit(addCategoryFromField)
+
+                        Button(action: addCategoryFromField) {
+                            LucideIcon(.plus, size: 18)
+                                .foregroundStyle(Theme.bg)
+                                .frame(width: 48, height: 48)
+                                .background(canAddCategory ? Theme.accent : Theme.neutral400)
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canAddCategory)
+                        .accessibilityLabel(L("Add category"))
+                    }
+
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text(L("Done"))
+                            .font(Theme.display(15))
+                            .foregroundStyle(Theme.bg)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 15)
+                            .background(Theme.accent)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 4)
+                    .accessibilityLabel(L("Done"))
+                }
+                .padding(.horizontal, Theme.screenPadding)
+                .padding(.bottom, 36)
+            }
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .alert(
+            L("Delete \(categoryToDelete ?? "")?"),
+            isPresented: Binding(
+                get: { categoryToDelete != nil },
+                set: { shown in if !shown { categoryToDelete = nil } }
+            )
+        ) {
+            Button(L("Cancel"), role: .cancel) { categoryToDelete = nil }
+            Button(L("Delete"), role: .destructive) {
+                if let name = categoryToDelete {
+                    pantry.deletePackCategory(name)
+                }
+                categoryToDelete = nil
+            }
+        } message: {
+            Text(L("Items in this category will move to \(deleteFallbackName)."))
+        }
+    }
+
+    private var deleteFallbackName: String { "Other" }
+
+    private var canAddCategory: Bool {
+        normalizePackCategoryName(newCategory) != nil
+            && pantry.packCategories.count < maxPackCategories
+    }
+
+    private func addCategoryFromField() {
+        pantry.addPackCategory(newCategory)
+        newCategory = ""
     }
 }

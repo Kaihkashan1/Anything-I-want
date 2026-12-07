@@ -81,6 +81,9 @@ const DEFAULT_PANTRY_CATEGORIES = [
   "Sauces & condiments", "Meat", "Seafood", "Dairy & eggs", "Nuts & seeds",
   "Herbs & spices", "Grains & pasta", "Legumes", "Fruit", "Vegetables", "Other",
 ];
+const PACK_CATEGORIES = [
+  "Medicines", "Clothes", "Toiletries", "Documents", "Electronics", "Other",
+];
 const DEFAULT_MEDICINE_CATEGORIES = [
   "Pain relief", "Fever & cold", "Cough & throat", "Allergy", "Digestive",
   "Skin & topical", "Eye & ear", "Antibiotics", "Vitamins & supplements",
@@ -238,6 +241,7 @@ const state = {
   packSegment: "take_to_india",
   toBuy: [],
   toBuyLoaded: false,
+  packCategories: [...PACK_CATEGORIES],
   medicines: [],
   medicineCategories: [],
   tasks: [],
@@ -372,7 +376,7 @@ async function load({ silent = false } = {}) {
     try {
       if (toBuyResponse && toBuyResponse.ok) {
         const buy = await toBuyResponse.json();
-        state.toBuy = Array.isArray(buy.items) ? buy.items : [];
+        state.toBuy = applyToBuyPayload(buy, []);
         state.toBuyLoaded = true;
       }
     } catch {
@@ -3063,9 +3067,7 @@ function checklistExportText() {
     take_to_india: t("takeToIndia"),
     bring_to_germany: t("bringToGermany"),
   };
-  const body = pack
-    ? [...open].sort((a, b) => a.text.localeCompare(b.text)).map(line).join("\n")
-    : exportGroups(groupedToBuy(open).map(([category, items]) => [category, items.map(line)]));
+  const body = exportGroups(groupedToBuy(open).map(([category, items]) => [category, items.map(line)]));
   return `${exportHeader(titles[key] || t("shopTitle"))}\n\n${body}`;
 }
 
@@ -3262,13 +3264,61 @@ function shopEmptyCopy() {
   return t("toBuyEmpty");
 }
 
+function normalizePackCategoryName(raw) {
+  const collapsed = String(raw || "").trim().replace(/\s+/g, " ");
+  if (!collapsed) return null;
+  const clipped = collapsed.slice(0, 40).trim();
+  if (!clipped) return null;
+  return PACK_CATEGORIES.find((item) => item.toLowerCase() === clipped.toLowerCase()) || clipped;
+}
+
+function isBuiltInPackCategory(name) {
+  return PACK_CATEGORIES.some((item) => item.toLowerCase() === String(name || "").trim().toLowerCase());
+}
+
+function packItemCategories(items) {
+  const aisles = new Set(DEFAULT_PANTRY_CATEGORIES.map((name) => name.toLowerCase()));
+  return (items || [])
+    .filter((item) => {
+      const list = shopListOf(item);
+      return (list === "take_to_india" || list === "bring_to_germany")
+        && !aisles.has(String(item.category || "").toLowerCase());
+    })
+    .map((item) => item.category);
+}
+
+function mergePackCategories(stored, itemCategories) {
+  const source = stored && stored.length ? stored : PACK_CATEGORIES;
+  const names = [];
+  const seen = new Set();
+  for (const raw of [...source, ...(itemCategories || [])]) {
+    const name = normalizePackCategoryName(raw);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+    if (names.length >= 32) break;
+  }
+  const rest = names.filter((name) => name.toLowerCase() !== "other");
+  return [...(rest.length >= 32 ? rest.slice(0, 31) : rest), "Other"];
+}
+
+function applyToBuyPayload(data, fallbackItems) {
+  const items = Array.isArray(data?.items) ? data.items : (fallbackItems || []);
+  if (Array.isArray(data?.categories) && data.categories.length) {
+    state.packCategories = mergePackCategories(data.categories, packItemCategories(items));
+  }
+  return items;
+}
+
 async function loadToBuy() {
   state.toBuyLoaded = true;
   try {
     const response = await fetch("/api/to-buy", { cache: "no-store" });
     if (!response.ok) return;
     const data = await response.json();
-    state.toBuy = Array.isArray(data.items) ? data.items : [];
+    state.toBuy = applyToBuyPayload(data, []);
     renderShopChrome();
     renderToBuy();
     if (state.openRecipeId != null) refreshOpenRecipe();
@@ -3277,15 +3327,16 @@ async function loadToBuy() {
   }
 }
 
-async function putToBuy(items) {
+async function putToBuy(items, categories) {
+  const body = { items };
+  if (categories) body.categories = categories;
   const response = await fetch("/api/to-buy", {
     method: "PUT",
     headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify({ items }),
+    body: JSON.stringify(body),
   });
   if (!response.ok) throw await errorForResponse(response);
-  const data = await response.json();
-  return Array.isArray(data.items) ? data.items : items;
+  return response.json();
 }
 
 async function postToBuySource(path, { text, qty = "", recipeId = null, category = null, notes = null }) {
@@ -3312,9 +3363,9 @@ function scheduleToBuySync() {
   const snapshot = state.toBuy;
   toBuySyncTimer = setTimeout(async () => {
     try {
-      const confirmed = await putToBuy(snapshot);
+      const data = await putToBuy(snapshot);
       if (state.toBuy === snapshot) {
-        state.toBuy = confirmed;
+        state.toBuy = applyToBuyPayload(data, snapshot);
         renderShopChrome();
       }
     } catch (err) {
@@ -3334,8 +3385,8 @@ async function replaceToBuy(next) {
   const previous = state.toBuy;
   applyToBuyList(next);
   try {
-    const confirmed = await putToBuy(next);
-    if (state.toBuy === next) applyToBuyList(confirmed);
+    const data = await putToBuy(next);
+    if (state.toBuy === next) applyToBuyList(applyToBuyPayload(data, next));
   } catch (err) {
     if (state.toBuy === next) applyToBuyList(previous);
     window.alert(t("couldntSave", { error: err.message }));
@@ -3487,7 +3538,7 @@ function shopCategoryList() {
     ? medicines
     : key === "shop"
       ? groceries
-      : [...groceries, ...medicines];
+      : (state.packCategories?.length ? state.packCategories : PACK_CATEGORIES);
   for (const name of names) {
     const trimmed = String(name || "").trim();
     const listKey = trimmed.toLowerCase();
@@ -3496,6 +3547,12 @@ function shopCategoryList() {
     order.push(trimmed);
   }
   return order;
+}
+
+// Open rows stay alphabetical, then checked ones sink below them.
+function compareChecklist(a, b) {
+  if (Boolean(a.checked) !== Boolean(b.checked)) return a.checked ? 1 : -1;
+  return String(a.text || "").localeCompare(String(b.text || ""));
 }
 
 function groupedToBuy(rows) {
@@ -3512,7 +3569,7 @@ function groupedToBuy(rows) {
     .map((name) => {
       const items = rows
         .filter((item) => String(item.category || "").toLowerCase() === name.toLowerCase())
-        .sort((a, b) => a.text.localeCompare(b.text));
+        .sort(compareChecklist);
       return items.length ? [name, items] : null;
     })
     .filter(Boolean);
@@ -3538,12 +3595,6 @@ function renderToBuy() {
   }
   if (!rows.length) {
     listEl.innerHTML = `<div class="empty">${escapeHtml(t("inventoryNoMatch"))}</div>`;
-    return;
-  }
-  if (state.view === "pack") {
-    const sorted = [...rows].sort((a, b) => a.text.localeCompare(b.text));
-    listEl.innerHTML = sorted.map(toBuyRowHtml).join("");
-    applyViewMode();
     return;
   }
   listEl.innerHTML = groupedToBuy(rows)
@@ -3580,11 +3631,12 @@ function toBuyRowHtml(item) {
       <div class="card-body">
         <div class="to-buy-heading">
           <button class="to-buy-check${checked ? " checked" : ""}" type="button" data-action="toggle-to-buy-checked" data-id="${escapeAttr(item.id)}" aria-label="${escapeAttr(checkLabel)}"></button>
-          <h2>${escapeHtml(item.text)}</h2>
+          <div class="to-buy-main">
+            <h2>${escapeHtml(item.text)}</h2>
+            ${notes ? `<span class="inventory-meta">${escapeHtml(notes)}</span>` : ""}
+            ${qtyChip || recipeChip ? `<div class="meta">${qtyChip}${recipeChip}</div>` : ""}
+          </div>
         </div>
-        ${recipeChip}
-        ${notes ? `<span class="inventory-meta">${escapeHtml(notes)}</span>` : ""}
-        ${qtyChip ? `<div class="meta">${qtyChip}</div>` : ""}
       </div>
     </div>`;
 }
@@ -3617,14 +3669,15 @@ function toBuyFormHtml(item) {
         : t("whatDoYouNeed");
   const pack = key === "take_to_india" || key === "bring_to_germany";
   const category = item?.category || "Other";
-  const extraFields = pack
-    ? ""
-    : `
+  const categoryField = `
       <div class="field">
         <span>${escapeHtml(t("category"))}</span>
         <input type="hidden" id="to-buy-category" value="${escapeAttr(category)}">
         <div id="to-buy-category-chips" class="chips">${toBuyCategoryChipsHtml(category)}</div>
-      </div>
+      </div>`;
+  const extraFields = pack
+    ? categoryField
+    : `${categoryField}
       <label class="field">
         <span>${escapeHtml(t("quantity"))}</span>
         <input id="to-buy-qty-new" placeholder="${escapeAttr(t("quantityExample"))}" value="${escapeAttr(item?.qty || "")}">
@@ -3652,6 +3705,97 @@ function toBuyFormHtml(item) {
     </div>`;
 }
 
+function openPackCategories() {
+  state.openRecipeId = null;
+  state.editingId = null;
+  state.addingRecipe = false;
+  const rows = (state.packCategories || PACK_CATEGORIES).map((name) => {
+    const remove = isBuiltInPackCategory(name)
+      ? ""
+      : `<button class="link-btn" type="button" data-action="delete-pack-category" data-category="${escapeAttr(name)}">${escapeHtml(t("delete"))}</button>`;
+    return `<div class="pack-category-row"><span>${escapeHtml(name)}</span>${remove}</div>`;
+  }).join("");
+  els.detail.innerHTML = `
+    <div class="drawer-actions">
+      <button class="icon-btn" type="button" data-action="close-drawer">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        ${escapeHtml(t("close"))}
+      </button>
+    </div>
+    <div class="recipe recipe-body" id="pack-category-form">
+      <h2 style="margin-bottom:0.4rem;">${escapeHtml(t("categories"))}</h2>
+      <p class="status">${escapeHtml(t("packCategoryNote"))}</p>
+      ${rows}
+      <label class="field" style="margin-top:1rem;">
+        <span>${escapeHtml(t("newCategory"))}</span>
+        <input id="pack-new-category" type="text" maxlength="40" autocomplete="off">
+      </label>
+      <button class="pill-btn primary" type="button" data-action="add-pack-category">${escapeHtml(t("addCategory"))}</button>
+    </div>`;
+  els.drawer.hidden = false;
+  const field = document.getElementById("pack-new-category");
+  field?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addPackCategoryFromField();
+    }
+  });
+  field?.focus();
+}
+
+function addPackCategoryFromField() {
+  const field = document.getElementById("pack-new-category");
+  const name = normalizePackCategoryName(field?.value || "");
+  if (!name) return;
+  if ((state.packCategories || []).some((item) => item.toLowerCase() === name.toLowerCase())) return;
+  if ((state.packCategories || []).length >= 32) return;
+  const next = mergePackCategories(
+    [...(state.packCategories || PACK_CATEGORIES).filter((item) => item.toLowerCase() !== "other"), name],
+    [],
+  );
+  savePackCategories(next, state.toBuy);
+}
+
+function deletePackCategory(name) {
+  if (!name || isBuiltInPackCategory(name)) return;
+  if (!window.confirm(t("packCategoryNote"))) return;
+  const next = mergePackCategories(
+    (state.packCategories || PACK_CATEGORIES).filter((item) => item.toLowerCase() !== name.toLowerCase()),
+    [],
+  );
+  const items = state.toBuy.map((item) => {
+    const list = shopListOf(item);
+    if ((list === "take_to_india" || list === "bring_to_germany")
+      && String(item.category || "").toLowerCase() === name.toLowerCase()) {
+      return { ...item, category: "Other" };
+    }
+    return item;
+  });
+  savePackCategories(next, items);
+}
+
+async function savePackCategories(categories, items) {
+  const previousItems = state.toBuy;
+  const previousCategories = state.packCategories;
+  state.packCategories = categories;
+  applyToBuyList(items);
+  if (document.getElementById("pack-category-form")) openPackCategories();
+  try {
+    const data = await putToBuy(items, categories);
+    if (state.toBuy === items) {
+      applyToBuyList(applyToBuyPayload(data, items));
+      if (document.getElementById("pack-category-form")) openPackCategories();
+    }
+  } catch (err) {
+    if (state.toBuy === items) {
+      state.packCategories = previousCategories;
+      applyToBuyList(previousItems);
+      if (document.getElementById("pack-category-form")) openPackCategories();
+    }
+    window.alert(t("couldntSave", { error: err.message }));
+  }
+}
+
 function openAddToBuy() {
   state.openRecipeId = null;
   state.editingId = null;
@@ -3677,7 +3821,7 @@ function saveAddToBuy() {
   const text = document.getElementById("to-buy-text")?.value.trim();
   if (!text) return;
   const pack = currentChecklistKey() === "take_to_india" || currentChecklistKey() === "bring_to_germany";
-  const category = pack ? null : (document.getElementById("to-buy-category")?.value || "Other");
+  const category = document.getElementById("to-buy-category")?.value || "Other";
   const qty = pack ? "" : (document.getElementById("to-buy-qty-new")?.value.trim() || "");
   const notes = document.getElementById("to-buy-notes-new")?.value.trim() || "";
   const editId = document.getElementById("to-buy-edit-id")?.value;
@@ -4042,6 +4186,15 @@ document.addEventListener("click", (event) => {
       break;
     case "open-add-to-buy":
       openAddToBuy();
+      break;
+    case "open-pack-categories":
+      openPackCategories();
+      break;
+    case "add-pack-category":
+      addPackCategoryFromField();
+      break;
+    case "delete-pack-category":
+      deletePackCategory(actionEl.dataset.category || "");
       break;
     case "pick-to-buy-category": {
       const input = document.getElementById("to-buy-category");

@@ -56,7 +56,7 @@ from app.store import (
     get_pantry_inventory,
     get_recent_imports,
     get_recipe,
-    get_to_buy_items,
+    to_buy_payload,
     ingredient_strings,
     list_recipes,
     log_import,
@@ -368,26 +368,27 @@ async def api_put_pantry_inventory(body: PantryInventoryUpdate):
 
 @app.get("/api/to-buy", dependencies=[Depends(require_secret)])
 async def api_get_to_buy():
-    return {"items": get_to_buy_items()}
+    return to_buy_payload()
 
 
 @app.put("/api/to-buy", dependencies=[Depends(require_secret)])
 async def api_put_to_buy(body: ToBuyUpdate):
-    return {"items": save_to_buy_items(body.items)}
+    items = save_to_buy_items(body.items, categories=body.categories)
+    return to_buy_payload(items)
 
 
 @app.post("/api/to-buy/source", dependencies=[Depends(require_secret)])
 async def api_add_to_buy_source(body: ToBuySourceChange):
-    return {
-        "items": add_to_buy_source(
+    return to_buy_payload(
+        add_to_buy_source(
             body.text, qty=body.qty, recipe_id=body.recipe_id, category=body.category, notes=body.notes
         )
-    }
+    )
 
 
 @app.post("/api/to-buy/source/remove", dependencies=[Depends(require_secret)])
 async def api_remove_to_buy_source(body: ToBuySourceChange):
-    return {"items": remove_to_buy_source(body.text, recipe_id=body.recipe_id)}
+    return to_buy_payload(remove_to_buy_source(body.text, recipe_id=body.recipe_id))
 
 
 @app.get("/api/medicines", dependencies=[Depends(require_secret)])

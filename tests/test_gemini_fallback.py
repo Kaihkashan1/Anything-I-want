@@ -498,3 +498,44 @@ class ToBuySourceTests(TestCase):
         )
         legacy = _normalize_to_buy_item({"text": "Soap"})
         self.assertEqual(legacy["list"], "shop")
+
+    def test_pack_keeps_a_category_the_user_added(self):
+        from app.store import get_pack_categories, save_to_buy_items
+
+        state = {"to_buy": []}
+
+        def read():
+            return dict(state)
+
+        def write(**updates):
+            state.update(updates)
+
+        with patch("app.store._read_app_state", side_effect=read), patch(
+            "app.store._write_app_state", side_effect=write
+        ):
+            items = save_to_buy_items(
+                [
+                    {"text": "Sunscreen", "list": "take_to_india", "category": "Shoes"},
+                    {"text": "Milk", "qty": "1", "list": "shop", "category": "Dairy & eggs"},
+                ],
+                categories=["Medicines", "Clothes", "Toiletries", "Documents", "Electronics", "Shoes", "Other"],
+            )
+            names = get_pack_categories(items)
+
+        shoes = next(item for item in items if item["text"] == "Sunscreen")
+        milk = next(item for item in items if item["text"] == "Milk")
+        self.assertEqual(shoes["category"], "Shoes")
+        self.assertEqual(milk["category"], "Dairy & eggs")
+        self.assertIn("Shoes", names)
+        self.assertEqual(names[-1], "Other")
+        self.assertNotIn("Dairy & eggs", names)
+
+        with patch("app.store._read_app_state", side_effect=read), patch(
+            "app.store._write_app_state", side_effect=write
+        ):
+            items = save_to_buy_items(items, categories=[
+                "Medicines", "Clothes", "Toiletries", "Documents", "Electronics", "Other",
+            ])
+        shoes = next(item for item in items if item["text"] == "Sunscreen")
+        self.assertEqual(shoes["category"], "Other")
+        self.assertNotIn("Shoes", state["pack_categories"])

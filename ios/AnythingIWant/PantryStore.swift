@@ -17,6 +17,8 @@ final class PantryStore {
         }
     }
     var toBuy: [ToBuyItem] = []
+    /// Packing groups shared by India and Germany. The six built-ins, plus any the user added.
+    var packCategories: [String] = defaultPackCategories
     var isLoading = false
     var actionError: String?
     /// Same reasoning as RecipeStore.lastRefreshError — an automatic refresh
@@ -133,10 +135,16 @@ final class PantryStore {
                 stored: payload.categories ?? categories,
                 itemCategories: nextItems.flatMap(\.categories)
             )
-            let nextBuy = mergeToBuyNotes(server: try await buyList, local: toBuy)
+            let buyPayload = try await buyList
+            let nextBuy = mergeToBuyNotes(server: buyPayload.items, local: toBuy)
+            let nextPack = mergePackCategories(
+                stored: buyPayload.categories ?? packCategories,
+                itemCategories: packCategoriesOnItems(nextBuy)
+            )
             if items != nextItems { items = nextItems }
             if categories != nextCategories { categories = nextCategories }
             if toBuy != nextBuy { toBuy = nextBuy }
+            if packCategories != nextPack { packCategories = nextPack }
             lastSuccessfulRefresh = Date()
             persistCache()
             return true
@@ -247,6 +255,89 @@ final class PantryStore {
             return moved
         }
         replaceInventory(nextItems, categories: nextCategories)
+    }
+
+    func addPackCategory(_ raw: String) {
+        guard let name = normalizePackCategoryName(raw) else { return }
+        if packCategories.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+            return
+        }
+        guard packCategories.count < maxPackCategories else { return }
+        var next = packCategories
+        if let other = next.firstIndex(where: { $0.caseInsensitiveCompare("Other") == .orderedSame }) {
+            next.insert(name, at: other)
+        } else {
+            next.append(name)
+        }
+        savePack(items: toBuy, categories: next)
+    }
+
+    func renamePackCategory(_ from: String, to raw: String) {
+        guard !isBuiltInPackCategory(from) else { return }
+        guard let name = normalizePackCategoryName(raw) else { return }
+        guard let index = packCategories.firstIndex(where: { $0.caseInsensitiveCompare(from) == .orderedSame }) else { return }
+        if packCategories.contains(where: {
+            $0.caseInsensitiveCompare(name) == .orderedSame
+                && $0.caseInsensitiveCompare(from) != .orderedSame
+        }) {
+            return
+        }
+        var next = packCategories
+        next[index] = name
+        let nextItems = toBuy.map { item -> ToBuyItem in
+            guard item.list == "take_to_india" || item.list == "bring_to_germany" else { return item }
+            guard item.category.caseInsensitiveCompare(from) == .orderedSame else { return item }
+            var moved = item
+            moved.category = name
+            return moved
+        }
+        savePack(items: nextItems, categories: next)
+    }
+
+    func deletePackCategory(_ name: String) {
+        guard !isBuiltInPackCategory(name) else { return }
+        let remaining = packCategories.filter { $0.caseInsensitiveCompare(name) != .orderedSame }
+        guard remaining.count != packCategories.count else { return }
+        let nextCategories = mergePackCategories(stored: remaining, itemCategories: [])
+        let nextItems = toBuy.map { item -> ToBuyItem in
+            guard item.list == "take_to_india" || item.list == "bring_to_germany" else { return item }
+            guard item.category.caseInsensitiveCompare(name) == .orderedSame else { return item }
+            var moved = item
+            moved.category = "Other"
+            return moved
+        }
+        savePack(items: nextItems, categories: nextCategories)
+    }
+
+    private func savePack(items: [ToBuyItem], categories: [String]) {
+        let previousItems = toBuy
+        let previousCategories = packCategories
+        toBuy = items
+        packCategories = categories
+        persistCache()
+        Task {
+            do {
+                let response = try await APIClient(baseURLString: serverURL)
+                    .updateToBuy(items: items, categories: categories, secret: serverSecret)
+                if toBuy == items && packCategories == categories {
+                    toBuy = mergeToBuyNotes(server: response.items, local: items)
+                    if let stored = response.categories {
+                        packCategories = mergePackCategories(
+                            stored: stored,
+                            itemCategories: packCategoriesOnItems(toBuy)
+                        )
+                    }
+                    persistCache()
+                }
+            } catch {
+                if toBuy == items && packCategories == categories {
+                    toBuy = previousItems
+                    packCategories = previousCategories
+                    persistCache()
+                }
+                actionError = error.localizedDescription
+            }
+        }
     }
 
     func addToBuy(_ text: String, qty: String = "", category: String? = nil, notes: String? = nil, list: String = "shop") {
@@ -388,13 +479,17 @@ final class PantryStore {
         persistCache()
         Task {
             do {
-                let confirmed = mergeToBuyNotes(
-                    server: try await APIClient(baseURLString: serverURL)
-                        .updateToBuy(items: next, secret: serverSecret),
-                    local: next
-                )
+                let response = try await APIClient(baseURLString: serverURL)
+                    .updateToBuy(items: next, secret: serverSecret)
+                let confirmed = mergeToBuyNotes(server: response.items, local: next)
                 if toBuy == next {
                     toBuy = confirmed
+                    if let stored = response.categories {
+                        packCategories = mergePackCategories(
+                            stored: stored,
+                            itemCategories: packCategoriesOnItems(confirmed)
+                        )
+                    }
                     persistCache()
                 }
             } catch {
@@ -414,14 +509,18 @@ final class PantryStore {
             try? await Task.sleep(for: .milliseconds(450))
             guard !Task.isCancelled else { return }
             do {
-                let confirmed = mergeToBuyNotes(
-                    server: try await APIClient(baseURLString: serverURL)
-                        .updateToBuy(items: snapshot, secret: serverSecret),
-                    local: snapshot
-                )
+                let response = try await APIClient(baseURLString: serverURL)
+                    .updateToBuy(items: snapshot, secret: serverSecret)
+                let confirmed = mergeToBuyNotes(server: response.items, local: snapshot)
                 // Only apply if the user hasn't typed further since this snapshot.
                 if toBuy == snapshot {
                     toBuy = confirmed
+                    if let stored = response.categories {
+                        packCategories = mergePackCategories(
+                            stored: stored,
+                            itemCategories: packCategoriesOnItems(confirmed)
+                        )
+                    }
                     persistCache()
                 }
             } catch {
@@ -446,11 +545,20 @@ final class PantryStore {
         if let stored = payload.categories, !stored.isEmpty {
             categories = mergePantryCategories(stored: stored, itemCategories: payload.items.flatMap(\.categories))
         }
+        if let stored = payload.packCategories, !stored.isEmpty {
+            packCategories = mergePackCategories(stored: stored, itemCategories: packCategoriesOnItems(payload.toBuy))
+        }
     }
 
     private func persistCache() {
         guard let url = cacheURL() else { return }
-        let payload = PantryCache(serverURL: serverURL, items: items, toBuy: toBuy, categories: categories)
+        let payload = PantryCache(
+            serverURL: serverURL,
+            items: items,
+            toBuy: toBuy,
+            categories: categories,
+            packCategories: packCategories
+        )
         Task.detached(priority: .utility) {
             guard let data = try? Self.encoder.encode(payload) else { return }
             try? data.write(to: url, options: .atomic)
@@ -504,4 +612,5 @@ private struct PantryCache: Codable {
     let items: [PantryItem]
     let toBuy: [ToBuyItem]
     var categories: [String]?
+    var packCategories: [String]?
 }

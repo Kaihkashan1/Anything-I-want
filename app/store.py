@@ -749,6 +749,80 @@ _UNICODE_FRACTIONS = {
 SHOP_LISTS = ("shop", "shop_medicines", "take_to_india", "bring_to_germany")
 
 
+PACK_CATEGORIES: tuple[str, ...] = (
+    "Medicines",
+    "Clothes",
+    "Toiletries",
+    "Documents",
+    "Electronics",
+    "Other",
+)
+_MAX_PACK_CATEGORIES = 32
+_MAX_PACK_CATEGORY_LENGTH = 40
+_PACK_LISTS = ("take_to_india", "bring_to_germany")
+
+
+def _normalize_pack_category_name(raw) -> str | None:
+    text = " ".join(str(raw or "").split())
+    if not text:
+        return None
+    if len(text) > _MAX_PACK_CATEGORY_LENGTH:
+        text = text[:_MAX_PACK_CATEGORY_LENGTH].rstrip()
+    if not text:
+        return None
+    for name in PACK_CATEGORIES:
+        if name.casefold() == text.casefold():
+            return name
+    return text
+
+
+def merge_pack_categories(stored, item_categories) -> list[str]:
+    """Built-in packing groups, plus any the user added. "Other" stays last."""
+    source = list(stored) if stored else list(PACK_CATEGORIES)
+    names: list[str] = []
+    seen: set[str] = set()
+    for raw in list(source) + list(item_categories or []):
+        name = _normalize_pack_category_name(raw)
+        if not name:
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        names.append(name)
+        if len(names) >= _MAX_PACK_CATEGORIES:
+            break
+    rest = [name for name in names if name.casefold() != "other"]
+    if len(rest) >= _MAX_PACK_CATEGORIES:
+        rest = rest[: _MAX_PACK_CATEGORIES - 1]
+    return rest + ["Other"]
+
+
+def _pack_item_categories(items: list[dict]) -> list[str]:
+    """Categories already used on a packing list. Grocery aisle names are
+    skipped: older saves rewrote pack rows into aisles, and those should
+    stay headings on the item rather than become new packing groups."""
+    aisles = {name.casefold() for name in AISLE_CATEGORIES}
+    found: list[str] = []
+    for item in items:
+        if _normalize_shop_list(item.get("list")) not in _PACK_LISTS:
+            continue
+        name = item.get("category")
+        if name and str(name).casefold() not in aisles:
+            found.append(name)
+    return found
+
+
+def get_pack_categories(items: list[dict] | None = None) -> list[str]:
+    if items is None:
+        items = get_to_buy_items()
+    stored = _read_app_state().get("pack_categories")
+    return merge_pack_categories(
+        stored if isinstance(stored, list) else None,
+        _pack_item_categories(items),
+    )
+
+
 def _normalize_shop_list(raw) -> str:
     value = str(raw or "").strip().lower()
     return value if value in SHOP_LISTS else "shop"
@@ -889,7 +963,12 @@ def _normalize_to_buy_sources(raw: dict) -> list[dict]:
 def _finalize_to_buy_item(item: dict) -> dict:
     sources = item.get("sources") or []
     item["qty"] = _merge_qty(sources)
-    item["category"] = _category_for_item(item["text"], item.get("category"))
+    # Pack lists keep the name the user picked (built-in or one they added).
+    # Grocery rows still get an aisle. An empty pack category falls back to Other.
+    if _normalize_shop_list(item.get("list")) in _PACK_LISTS:
+        item["category"] = _normalize_pack_category_name(item.get("category")) or "Other"
+    else:
+        item["category"] = _category_for_item(item["text"], item.get("category"))
     return item
 
 
@@ -924,7 +1003,7 @@ def get_to_buy_items() -> list[dict]:
     return cleaned
 
 
-def save_to_buy_items(items: list) -> list[dict]:
+def save_to_buy_items(items: list, categories: list | None = None) -> list[dict]:
     cleaned: list[dict] = []
     seen_ids: set[str] = set()
     for raw in items:
@@ -937,8 +1016,26 @@ def save_to_buy_items(items: list) -> list[dict]:
             continue
         seen_ids.add(item["id"])
         cleaned.append(item)
-    _write_app_state(to_buy=cleaned)
+    updates: dict = {"to_buy": cleaned}
+    # Omitted categories leave the stored packing groups alone, so an older
+    # client that only sends items doesn't wipe a name the user added.
+    if categories is not None:
+        allowed = merge_pack_categories(categories, [])
+        allowed_keys = {name.casefold() for name in allowed}
+        for item in cleaned:
+            if _normalize_shop_list(item.get("list")) not in _PACK_LISTS:
+                continue
+            if str(item.get("category") or "").casefold() not in allowed_keys:
+                item["category"] = "Other"
+        updates["pack_categories"] = allowed
+    _write_app_state(**updates)
     return cleaned
+
+
+def to_buy_payload(items: list[dict] | None = None) -> dict:
+    if items is None:
+        items = get_to_buy_items()
+    return {"items": items, "categories": get_pack_categories(items)}
 
 
 def add_to_buy_source(

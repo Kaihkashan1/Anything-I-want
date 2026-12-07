@@ -138,16 +138,11 @@ enum ListExport {
             line("☐", item.text, [pack ? "" : item.qty, item.notes])
         }
         let sorted = byName(open) { $0.text }
-        let body: String
-        if pack {
-            body = sorted.map(makeLine).joined(separator: "\n")
-        } else {
-            let names = order(categories, extra: open.map(\.category))
-            body = groups(names.map { name in
-                let rows = sorted.filter { $0.category.caseInsensitiveCompare(name) == .orderedSame }
-                return (heading: name, lines: rows.map(makeLine))
-            })
-        }
+        let names = order(categories, extra: open.map(\.category))
+        let body = groups(names.map { name in
+            let rows = sorted.filter { $0.category.caseInsensitiveCompare(name) == .orderedSame }
+            return (heading: name, lines: rows.map(makeLine))
+        })
         return "\(header(title))\n\n\(body)"
     }
 
