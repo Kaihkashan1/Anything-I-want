@@ -45,6 +45,11 @@ final class RecipeStore {
     var query = "" {
         didSet { if oldValue != query { updateVisible() } }
     }
+    /// Ingredients typed on the cookbook, used only to rank saved recipes.
+    var ingredientQuery = "" {
+        didSet { if oldValue != ingredientQuery { updateIngredientMatches() } }
+    }
+    private(set) var ingredientMatches: [IngredientRecipeMatch] = []
     /// Ingredient filters for the Recipes list — not inventory. Synced via
     /// /api/pantry as a flat string list. The Pantry tab's stock lives in
     /// PantryStore (/api/pantry-inventory) and is a separate concept.
@@ -188,6 +193,7 @@ final class RecipeStore {
     /// the emptied list reaches the server like any other change to it.
     func clearFilters() {
         query = ""
+        ingredientQuery = ""
         tagFilters = []
         courseFilter = nil
         sourceFilters = []
@@ -647,11 +653,24 @@ final class RecipeStore {
         }
         visibleRecipes = scored.map { $0.recipe }
         matchesByID = [:]
+        updateIngredientMatches()
+    }
+
+    private func updateIngredientMatches() {
+        let pool = recipes.filter { recipe in
+            if favoritesOnly, !recipe.favorite { return false }
+            if !tagFilters.isEmpty, !tagFilters.allSatisfy(recipe.tags.contains) { return false }
+            if let courseFilter, recipe.course != courseFilter { return false }
+            if !recipe.matchesSourceFilter(sourceFilters) { return false }
+            return true
+        }
+        ingredientMatches = recipesMatchingIngredients(pool, query: ingredientQuery)
     }
 
     private func updateDerived() {
         rebuildTags()
         updateVisible()
+        updateIngredientMatches()
     }
 
     private func rebuildTags() {

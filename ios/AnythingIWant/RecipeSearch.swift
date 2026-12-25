@@ -348,3 +348,80 @@ func recipeSearchScore(_ recipe: Recipe, query: String) -> Int {
     }
     return total + titleHit
 }
+
+// MARK: - Recipes from ingredients you type
+//
+// Ranks the saved cookbook only. A typed ingredient matches a recipe when
+// the names line up (including a synonym such as cilantro and coriander).
+// Results are ordered by how many of the typed ingredients the recipe uses.
+
+struct IngredientRecipeMatch: Identifiable, Hashable {
+    var id: Int { recipe.id }
+    let recipe: Recipe
+    let matched: [String]
+    let wantedCount: Int
+}
+
+func parseIngredientQuery(_ raw: String) -> [String] {
+    let separators = CharacterSet(charactersIn: ",;\n")
+    let pieces = raw
+        .replacingOccurrences(of: " and ", with: ",", options: .caseInsensitive)
+        .components(separatedBy: separators)
+    var names: [String] = []
+    var seen = Set<String>()
+    for piece in pieces {
+        let name = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { continue }
+        let key = name.lowercased()
+        guard seen.insert(key).inserted else { continue }
+        names.append(name)
+    }
+    return names
+}
+
+private func ingredientFold(_ text: String) -> String {
+    searchWords(text).joined(separator: " ")
+}
+
+func ingredientNamesMatch(_ left: String, _ right: String) -> Bool {
+    let a = left.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let b = right.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !a.isEmpty, !b.isEmpty else { return false }
+    if namesMatch(a, b) { return true }
+    let foldedA = ingredientFold(a)
+    let foldedB = ingredientFold(b)
+    if !foldedA.isEmpty, !foldedB.isEmpty, namesMatch(foldedA, foldedB) { return true }
+    for group in searchSynonyms {
+        let folded = group.map(ingredientFold)
+        let hitA = folded.contains { !$0.isEmpty && (namesMatch(foldedA, $0) || foldedA.contains($0) || $0.contains(foldedA)) }
+        let hitB = folded.contains { !$0.isEmpty && (namesMatch(foldedB, $0) || foldedB.contains($0) || $0.contains(foldedB)) }
+        if hitA && hitB { return true }
+    }
+    return false
+}
+
+private func recipeIngredientNames(_ recipe: Recipe) -> [String] {
+    if !recipe.pantry.isEmpty { return recipe.pantry }
+    return ingredientItemLines(recipe.ingredients)
+}
+
+func recipesMatchingIngredients(_ recipes: [Recipe], query: String, limit: Int = 10) -> [IngredientRecipeMatch] {
+    let wanted = parseIngredientQuery(query)
+    guard !wanted.isEmpty else { return [] }
+    var rows: [(match: IngredientRecipeMatch, index: Int)] = []
+    for (index, recipe) in recipes.enumerated() {
+        let names = recipeIngredientNames(recipe)
+        let matched = wanted.filter { item in
+            names.contains { ingredientNamesMatch(item, $0) }
+        }
+        guard !matched.isEmpty else { continue }
+        rows.append((IngredientRecipeMatch(recipe: recipe, matched: matched, wantedCount: wanted.count), index))
+    }
+    rows.sort { lhs, rhs in
+        if lhs.match.matched.count != rhs.match.matched.count {
+            return lhs.match.matched.count > rhs.match.matched.count
+        }
+        return lhs.index < rhs.index
+    }
+    return Array(rows.prefix(limit).map(\.match))
+}

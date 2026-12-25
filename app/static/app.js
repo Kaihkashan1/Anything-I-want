@@ -210,6 +210,7 @@ const state = {
   tags: new Set(),
   knownTags: [],
   query: "",
+  ingredientQuery: "",
   have: loadHave(),
   favoritesOnly: false,
   sort: "recent",
@@ -253,6 +254,8 @@ const state = {
 
 const els = {
   search: document.getElementById("search"),
+  ingredientSearch: document.getElementById("ingredient-search"),
+  ingredientSearchRow: document.getElementById("ingredient-search-row"),
   searchSuggest: document.getElementById("search-suggest"),
   tagFilters: document.getElementById("tag-filters"),
   sourceFilters: document.getElementById("source-filters"),
@@ -1532,6 +1535,59 @@ function recipeSearchScore(recipe, query) {
   return total + titleHit;
 }
 
+function parseIngredientQuery(raw) {
+  const names = [];
+  const seen = new Set();
+  for (const piece of String(raw || "").replace(/\band\b/gi, ",").split(/[,;\n]+/)) {
+    const name = piece.trim();
+    const key = name.toLowerCase();
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+  }
+  return names;
+}
+
+function ingredientFold(text) {
+  return alphaWords(text).map((word) => searchStem(word)).join(" ");
+}
+
+function ingredientNamesMatch(left, right) {
+  const a = String(left || "").trim().toLowerCase();
+  const b = String(right || "").trim().toLowerCase();
+  if (!a || !b) return false;
+  if (namesMatch(a, b)) return true;
+  const foldedA = ingredientFold(a);
+  const foldedB = ingredientFold(b);
+  if (foldedA && foldedB && namesMatch(foldedA, foldedB)) return true;
+  for (const group of SEARCH_SYNONYMS) {
+    const folded = group.map(ingredientFold);
+    const hit = (foldedName) => folded.some((name) => name && (namesMatch(foldedName, name) || foldedName.includes(name) || name.includes(foldedName)));
+    if (hit(foldedA) && hit(foldedB)) return true;
+  }
+  return false;
+}
+
+function recipeIngredientNames(recipe) {
+  if (Array.isArray(recipe.pantry) && recipe.pantry.length) return recipe.pantry;
+  return (recipe.ingredients || []).map((line) => String(line || ""));
+}
+
+function ingredientMatches(wanted) {
+  const rows = [];
+  state.recipes.forEach((recipe, index) => {
+    if (state.favoritesOnly && !recipe.favorite) return;
+    if (state.tags.size && ![...state.tags].every((tag) => (recipe.tags || []).includes(tag))) return;
+    if (state.sourceFilters.size && !state.sourceFilters.has(recipeSourceCategory(recipe))) return;
+    const names = recipeIngredientNames(recipe);
+    const matched = wanted.filter((item) => names.some((name) => ingredientNamesMatch(item, name)));
+    if (!matched.length) return;
+    rows.push({ recipe, matched, index });
+  });
+  rows.sort((a, b) => b.matched.length - a.matched.length || a.index - b.index);
+  return rows.slice(0, 10);
+}
+
 function filtered() {
   const query = state.query.trim();
   const rows = [];
@@ -1555,6 +1611,26 @@ function filtered() {
 }
 
 function renderGrid() {
+  const wanted = parseIngredientQuery(state.ingredientQuery);
+  if (wanted.length) {
+    const rows = ingredientMatches(wanted);
+    const countLabel = rows.length === 1 ? t("recipeCountOne", { n: rows.length }) : t("recipeCountOther", { n: rows.length });
+    els.status.textContent = countLabel;
+    if (!rows.length) {
+      els.grid.innerHTML = `<div class="empty">${escapeHtml(t("ingredientNoMatch"))}</div>`;
+      return;
+    }
+    els.grid.innerHTML = rows.map((row) => cardHtml({
+      recipe: row.recipe,
+      match: { score: 0, missing: 0, fullyCovered: false },
+      ingredientNote: t("ingredientMatchCount", {
+        matched: row.matched.length,
+        wanted: wanted.length,
+        names: row.matched.join(", "),
+      }),
+    })).join("");
+    return;
+  }
   const rows = filtered();
   const countLabel = rows.length === 1 ? t("recipeCountOne", { n: rows.length }) : t("recipeCountOther", { n: rows.length });
   els.status.textContent = countLabel;
@@ -1565,12 +1641,13 @@ function renderGrid() {
   els.grid.innerHTML = rows.map(cardHtml).join("");
 }
 
-function cardHtml({ recipe, match }) {
+function cardHtml({ recipe, match, ingredientNote }) {
   const tags = [];
   const favoriteActive = recipe.favorite ? " active" : "";
   const source = state.viewMode === "list"
     ? `<p class="card-source">${escapeHtml(recipeSourceLabel(recipe))}</p>`
     : "";
+  const note = ingredientNote ? `<p class="ingredient-match">${escapeHtml(ingredientNote)}</p>` : "";
   return `
     <div class="card" data-id="${recipe.id}">
       <div class="card-actions">
@@ -1581,6 +1658,7 @@ function cardHtml({ recipe, match }) {
       <button class="card-body" type="button" data-action="open-recipe" data-id="${recipe.id}">
         ${source}
         <h2>${escapeHtml(recipe.title)}</h2>
+        ${note}
         ${tags.length ? `<div class="meta">${tags.join("")}</div>` : ""}
       </button>
     </div>`;
@@ -2212,6 +2290,7 @@ function switchView(view) {
   if (els.packView) els.packView.hidden = view !== "pack";
   if (els.tasksView) els.tasksView.hidden = view !== "tasks";
   els.searchRow.hidden = view !== "recipes";
+  if (els.ingredientSearchRow) els.ingredientSearchRow.hidden = view !== "recipes";
   if (view !== "recipes") els.searchSuggest.hidden = true;
   els.viewTabs.querySelectorAll("[data-view]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === view);
@@ -3865,6 +3944,16 @@ els.search.addEventListener("input", () => {
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
     state.query = value;
+    renderGrid();
+  }, 160);
+});
+
+let ingredientDebounceTimer = null;
+els.ingredientSearch?.addEventListener("input", () => {
+  const value = els.ingredientSearch.value;
+  clearTimeout(ingredientDebounceTimer);
+  ingredientDebounceTimer = setTimeout(() => {
+    state.ingredientQuery = value;
     renderGrid();
   }, 160);
 });

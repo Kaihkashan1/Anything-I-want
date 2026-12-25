@@ -124,6 +124,19 @@ button { font-family: inherit; }
 
 .search-row[hidden] { display: none; }
 
+.ingredient-search {
+  display: block;
+  margin-top: 0.65rem;
+}
+
+.ingredient-search[hidden] { display: none; }
+
+.ingredient-match {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
 .search-suggest {
   display: flex;
   flex-wrap: wrap;

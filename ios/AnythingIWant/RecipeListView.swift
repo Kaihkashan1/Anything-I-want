@@ -20,6 +20,7 @@ struct RecipeListView: View {
             VStack(spacing: 0) {
                 ListHeader(onAdd: onAdd, onSettings: onSettings)
                 SearchBlock(showFilters: $showFilters)
+                IngredientSearchBlock()
                 CourseFilterRow()
                 ClearFiltersRow()
                 ResultsSection(onAdd: onAdd)
@@ -64,6 +65,8 @@ private struct ResultsSection: View {
             ErrorState(message: message)
         } else if store.recipes.isEmpty {
             EmptyState(onAdd: onAdd)
+        } else if !store.ingredientQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            IngredientMatchResults()
         } else if store.visibleRecipes.isEmpty {
             NoResultsState()
         } else if store.viewMode == .grid {
@@ -214,6 +217,67 @@ private struct SearchBlock: View {
         }
         .padding(.top, 18)
         .padding(.horizontal, Theme.screenPadding)
+    }
+}
+
+private struct IngredientSearchBlock: View {
+    @Environment(RecipeStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        HStack(spacing: 10) {
+            LucideIcon(.search, size: 17)
+                .foregroundStyle(Theme.neutral600)
+            DebouncedTextField(placeholder: L("chicken, garlic, onion"), text: $store.ingredientQuery)
+                .font(Theme.body(14.5))
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 46)
+        .background(Theme.surface)
+        .overlay(Capsule().strokeBorder(Theme.divider, lineWidth: 1))
+        .clipShape(Capsule())
+        .padding(.top, 10)
+        .padding(.horizontal, Theme.screenPadding)
+        .accessibilityLabel(L("Find recipes from ingredients"))
+    }
+}
+
+private struct IngredientMatchResults: View {
+    @Environment(RecipeStore.self) private var store
+
+    var body: some View {
+        if store.ingredientMatches.isEmpty {
+            Text(L("No recipe in your cookbook uses these."))
+                .font(Theme.body(14))
+                .foregroundStyle(Theme.neutral600)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 44)
+                .padding(.horizontal, Theme.screenPadding)
+        } else {
+            LazyVStack(spacing: Theme.cardGap) {
+                ForEach(store.ingredientMatches) { match in
+                    NavigationLink(value: match.recipe.id) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(match.recipe.title)
+                                .font(Theme.display(21))
+                                .foregroundStyle(Theme.ink)
+                                .lineLimit(2)
+                            Text(L("\(match.matched.count) of \(match.wantedCount) · \(match.matched.joined(separator: ", "))"))
+                                .font(Theme.body(12.5))
+                                .foregroundStyle(Theme.neutral600)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                        .cardBackground(radius: Theme.radiusCard)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, Theme.screenPadding)
+            .padding(.top, 18)
+            .padding(.bottom, 40)
+        }
     }
 }
 
