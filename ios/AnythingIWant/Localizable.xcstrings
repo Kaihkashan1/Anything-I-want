@@ -1105,7 +1105,7 @@
     "Find recipes from ingredients" : {
       "extractionState" : "manual"
     },
-    "chicken, garlic, onion" : {
+    "Match recipes by typing in ingredients" : {
       "extractionState" : "manual"
     },
     "No recipe in your cookbook uses these." : {

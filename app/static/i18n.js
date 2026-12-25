@@ -52,7 +52,7 @@ const I18N = {
     searchAria: "Search recipes by name",
     searchPlaceholder: "Search recipes",
     ingredientSearchAria: "Find recipes from ingredients",
-    ingredientSearchPlaceholder: "chicken, garlic, onion",
+    ingredientSearchPlaceholder: "Match recipes by typing in ingredients",
     ingredientMatchCount: "{matched} of {wanted} · {names}",
     ingredientNoMatch: "No recipe in your cookbook uses these.",
     filters: "Filters",

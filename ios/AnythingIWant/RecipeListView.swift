@@ -228,7 +228,7 @@ private struct IngredientSearchBlock: View {
         HStack(spacing: 10) {
             LucideIcon(.search, size: 17)
                 .foregroundStyle(Theme.neutral600)
-            DebouncedTextField(placeholder: L("chicken, garlic, onion"), text: $store.ingredientQuery)
+            DebouncedTextField(placeholder: L("Match recipes by typing in ingredients"), text: $store.ingredientQuery)
                 .font(Theme.body(14.5))
         }
         .padding(.horizontal, 16)
